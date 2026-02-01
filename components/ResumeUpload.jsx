@@ -515,7 +515,7 @@ export default function ResumeUpload() {
             >
               {expandLoading ? (
                 <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  <Loader2 className="h-4 w-4 animate-spin" />
                   Loading more...
                 </>
               ) : (
@@ -546,11 +546,11 @@ export default function ResumeUpload() {
         <div className="flex justify-center mb-6">
           <TabsList className="grid w-full max-w-xs grid-cols-2">
             <TabsTrigger value="database">
-              <Database className="h-4 w-4 mr-2" />
+              <Database className="h-4 w-4" />
               Database
             </TabsTrigger>
             <TabsTrigger value="web">
-              <Globe className="h-4 w-4 mr-2" />
+              <Globe className="h-4 w-4" />
               Web Search
             </TabsTrigger>
           </TabsList>
@@ -558,7 +558,7 @@ export default function ResumeUpload() {
 
         <TabsContent value="database" className="space-y-6">
           <div className="max-w-3xl mx-auto">
-            <div className="rounded-md border bg-muted/40 px-4 py-3 mb-6">
+            <div className="rounded-md border bg-muted/40 px-4 py-3 mb-4">
               <h4 className="text-sm font-medium flex items-center gap-2">
                 <Database className="h-4 w-4" />
                 Database Search
@@ -571,19 +571,40 @@ export default function ResumeUpload() {
             {!hasMatchedToday && (
               <form
                 onSubmit={(e) => handleSubmit(e, "database")}
-                className="space-y-4"
+                className="space-y-3"
               >
-                <div className="space-y-2">
-                  <Label htmlFor="resume-db" className="text-base font-medium">
-                    Upload Your Resume
-                  </Label>
-                  <Input
-                    id="resume-db"
-                    type="file"
-                    accept=".pdf"
-                    onChange={(e) => handleFileSelect(e, "database")}
-                    required
-                  />
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <div className="flex-1">
+                    <Label htmlFor="resume-db" className="sr-only">
+                      Upload Your Resume
+                    </Label>
+                    <Input
+                      id="resume-db"
+                      type="file"
+                      accept=".pdf"
+                      onChange={(e) => handleFileSelect(e, "database")}
+                      required
+                    />
+                  </div>
+
+                  <Button
+                    type="submit"
+                    disabled={loading || !databaseFile || analyzing}
+                    className="sm:w-auto w-full"
+                  >
+                    {loading ||
+                    (analyzing && activeSearchMode === "database") ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        {loading ? "Uploading..." : "Analyzing..."}
+                      </>
+                    ) : (
+                      "Search"
+                    )}
+                  </Button>
+                </div>
+
+                <div className="space-y-1">
                   {databaseFile && (
                     <p className="text-xs text-muted-foreground">
                       {databaseFile.name} •{" "}
@@ -594,21 +615,6 @@ export default function ResumeUpload() {
                     Upload a PDF resume • Max 10MB
                   </p>
                 </div>
-
-                <Button
-                  type="submit"
-                  disabled={loading || !databaseFile || analyzing}
-                  className="w-full"
-                >
-                  {loading || (analyzing && activeSearchMode === "database") ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                      {loading ? "Uploading..." : "Analyzing..."}
-                    </>
-                  ) : (
-                    "Search Database"
-                  )}
-                </Button>
               </form>
             )}
           </div>
@@ -651,7 +657,7 @@ export default function ResumeUpload() {
 
         <TabsContent value="web" className="space-y-6">
           <div className="max-w-3xl mx-auto">
-            <div className="rounded-md border bg-muted/40 px-4 py-3 mb-6">
+            <div className="rounded-md border bg-muted/40 px-4 py-3 mb-4">
               <h4 className="text-sm font-medium flex items-center gap-2">
                 <Globe className="h-4 w-4" />
                 Web Search with Exa AI
@@ -664,20 +670,38 @@ export default function ResumeUpload() {
             {!hasWebSearchedToday && (
               <form
                 onSubmit={(e) => handleSubmit(e, "web")}
-                className="space-y-4"
+                className="space-y-3"
               >
-                <div className="space-y-2">
-                  <Label htmlFor="resume-web" className="text-base font-medium">
-                    Upload Your Resume
-                  </Label>
-                  <Input
-                    id="resume-web"
-                    type="file"
-                    accept=".pdf"
-                    onChange={(e) => handleFileSelect(e, "web")}
-                    required
-                  />
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <div className="flex-1">
+                    <Label htmlFor="resume-web" className="sr-only">
+                      Upload Your Resume
+                    </Label>
+                    <Input
+                      id="resume-web"
+                      type="file"
+                      accept=".pdf"
+                      onChange={(e) => handleFileSelect(e, "web")}
+                      required
+                    />
+                  </div>
 
+                  <Button
+                    type="submit"
+                    disabled={loading || !webFile || analyzing}
+                    className="sm:w-auto w-full"
+                  >
+                    {loading || (analyzing && activeSearchMode === "web") ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        {loading ? "Uploading..." : "Searching..."}
+                      </>
+                    ) : (
+                      "Search"
+                    )}
+                  </Button>
+                </div>
+                <div className="space-y-1">
                   {webFile && (
                     <p className="text-xs text-muted-foreground">
                       {webFile.name} • {(webFile.size / 1024 / 1024).toFixed(2)}{" "}
@@ -688,21 +712,6 @@ export default function ResumeUpload() {
                     Upload a PDF resume • Max 10MB
                   </p>
                 </div>
-
-                <Button
-                  type="submit"
-                  disabled={loading || !webFile || analyzing}
-                  className="w-full"
-                >
-                  {loading || (analyzing && activeSearchMode === "web") ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                      {loading ? "Uploading..." : "Searching..."}
-                    </>
-                  ) : (
-                    "Search Web"
-                  )}
-                </Button>
               </form>
             )}
           </div>

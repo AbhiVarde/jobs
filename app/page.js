@@ -124,7 +124,7 @@ export default function Home() {
   return (
     <>
       <Navbar />
-      <div className="min-h-screen max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-24 pb-12">
+      <div className="min-h-screen max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-12">
         <div className="mb-8 flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-8">
           <div className="shrink-0">
             <pre
