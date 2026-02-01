@@ -120,7 +120,8 @@ function AILinearLoader({ steps, active, onDone }) {
 export default function ResumeUpload() {
   const { user } = useAuth();
   const [loading, setLoading] = useState(false);
-  const [resumeFile, setResumeFile] = useState(null);
+  const [databaseFile, setDatabaseFile] = useState();
+  const [webFile, setWebFile] = useState();
   const [analyzing, setAnalyzing] = useState(false);
   const [databaseResults, setDatabaseResults] = useState([]);
   const [webResults, setWebResults] = useState([]);
@@ -136,7 +137,6 @@ export default function ResumeUpload() {
   const [expandLoading, setExpandLoading] = useState(false);
   const [activeSearchMode, setActiveSearchMode] = useState("database");
   const [activeTab, setActiveTab] = useState("database");
-
   const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
   const databaseSteps = [
@@ -259,7 +259,7 @@ export default function ResumeUpload() {
     return jobs;
   };
 
-  const handleFileSelect = (e) => {
+  const handleFileSelect = (e, mode) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -275,7 +275,11 @@ export default function ResumeUpload() {
       return;
     }
 
-    setResumeFile(file);
+    if (mode === "database") {
+      setDatabaseFile(file);
+    } else {
+      setWebFile(file);
+    }
   };
 
   const handleSubmit = async (e, mode) => {
@@ -286,7 +290,9 @@ export default function ResumeUpload() {
       return;
     }
 
-    if (!resumeFile) {
+    const file = mode === "database" ? databaseFile : webFile;
+
+    if (!file) {
       toast.error("Please select a resume file");
       return;
     }
@@ -295,11 +301,7 @@ export default function ResumeUpload() {
     setActiveSearchMode(mode);
 
     try {
-      const fileUpload = await storage.createFile(
-        BUCKET_ID,
-        ID.unique(),
-        resumeFile,
-      );
+      const fileUpload = await storage.createFile(BUCKET_ID, ID.unique(), file);
 
       const document = await databases.createDocument(
         DATABASE_ID,
@@ -579,13 +581,13 @@ export default function ResumeUpload() {
                     id="resume-db"
                     type="file"
                     accept=".pdf"
-                    onChange={handleFileSelect}
+                    onChange={(e) => handleFileSelect(e, "database")}
                     required
                   />
-                  {resumeFile && (
+                  {databaseFile && (
                     <p className="text-xs text-muted-foreground">
-                      {resumeFile.name} •{" "}
-                      {(resumeFile.size / 1024 / 1024).toFixed(2)} MB
+                      {databaseFile.name} •{" "}
+                      {(databaseFile.size / 1024 / 1024).toFixed(2)} MB
                     </p>
                   )}
                   <p className="text-xs text-muted-foreground">
@@ -595,7 +597,7 @@ export default function ResumeUpload() {
 
                 <Button
                   type="submit"
-                  disabled={loading || !resumeFile || analyzing}
+                  disabled={loading || !databaseFile || analyzing}
                   className="w-full"
                 >
                   {loading || (analyzing && activeSearchMode === "database") ? (
@@ -672,13 +674,14 @@ export default function ResumeUpload() {
                     id="resume-web"
                     type="file"
                     accept=".pdf"
-                    onChange={handleFileSelect}
+                    onChange={(e) => handleFileSelect(e, "web")}
                     required
                   />
-                  {resumeFile && (
+
+                  {webFile && (
                     <p className="text-xs text-muted-foreground">
-                      {resumeFile.name} •{" "}
-                      {(resumeFile.size / 1024 / 1024).toFixed(2)} MB
+                      {webFile.name} • {(webFile.size / 1024 / 1024).toFixed(2)}{" "}
+                      MB
                     </p>
                   )}
                   <p className="text-xs text-muted-foreground">
@@ -688,7 +691,7 @@ export default function ResumeUpload() {
 
                 <Button
                   type="submit"
-                  disabled={loading || !resumeFile || analyzing}
+                  disabled={loading || !webFile || analyzing}
                   className="w-full"
                 >
                   {loading || (analyzing && activeSearchMode === "web") ? (
