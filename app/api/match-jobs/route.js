@@ -9,31 +9,193 @@ import {
   BUCKET_ID,
 } from "@/lib/appwrite";
 import PDFParser from "pdf2json";
+import Exa from "exa-js";
 
 const groq = createGroq({
   apiKey: process.env.GROQ_API_KEY,
 });
 
+const exa = new Exa(process.env.EXA_API_KEY);
+
 async function extractTextFromPDF(buffer) {
   return new Promise((resolve, reject) => {
     const pdfParser = new PDFParser(null, 1);
-
     pdfParser.on("pdfParser_dataError", (errData) => {
       reject(new Error(errData.parserError));
     });
-
     pdfParser.on("pdfParser_dataReady", () => {
       const text = pdfParser.getRawTextContent();
       resolve(text);
     });
-
     pdfParser.parseBuffer(buffer);
   });
 }
 
+async function extractSkillsAndExperienceFromResume(resumeText) {
+  try {
+    const prompt = `Analyze this resume and extract:
+1. Top 5-7 key skills (technical and non-technical)
+2. Years of experience (if mentioned)
+3. Job title/role (current or most recent)
+4. Industry/field
+
+Resume:
+${resumeText}
+
+Respond ONLY in this JSON format:
+{
+  "skills": ["skill1", "skill2", "skill3"],
+  "experience": "X years",
+  "role": "Job Title",
+  "industry": "Industry Name"
+}`;
+
+    const result = await streamText({
+      model: groq("llama-3.3-70b-versatile"),
+      prompt: prompt,
+      temperature: 0.3,
+      maxTokens: 500,
+    });
+
+    let fullText = "";
+    for await (const chunk of result.textStream) {
+      fullText += chunk;
+    }
+
+    const jsonMatch = fullText.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      const parsed = JSON.parse(jsonMatch[0]);
+      return {
+        skills: parsed.skills || [],
+        experience: parsed.experience || "",
+        role: parsed.role || "",
+        industry: parsed.industry || "",
+      };
+    }
+
+    return {
+      skills: [],
+      experience: "",
+      role: "",
+      industry: "",
+    };
+  } catch (error) {
+    console.error("Error extracting skills:", error);
+    return {
+      skills: [],
+      experience: "",
+      role: "",
+      industry: "",
+    };
+  }
+}
+
+async function searchWebJobs(resumeData) {
+  try {
+    const { skills, role, industry } = resumeData;
+    const skillsQuery = skills.length > 0 ? skills.slice(0, 3).join(" ") : "";
+    const roleQuery = role || "professional";
+    const industryQuery = industry || "";
+
+    const query =
+      `${roleQuery} ${skillsQuery} ${industryQuery} job openings hiring careers`.trim();
+
+    const result = await exa.searchAndContents(query, {
+      type: "neural",
+      numResults: 20,
+      text: { maxCharacters: 2000 },
+      useAutoprompt: true,
+    });
+
+    return result.results
+      .filter((job) => {
+        const url = job.url.toLowerCase();
+        const title = job.title.toLowerCase();
+        return (
+          url.includes("careers") ||
+          url.includes("jobs") ||
+          url.includes("job") ||
+          url.includes("hiring") ||
+          url.includes("apply") ||
+          title.includes("job") ||
+          title.includes("career") ||
+          title.includes("hiring") ||
+          title.includes("position")
+        );
+      })
+      .map((job) => ({
+        company_name: extractCompanyName(job.title, job.url),
+        company_website: job.url,
+        content: job.text || job.title,
+        source: "web",
+      }));
+  } catch (error) {
+    console.error("Exa search error:", error);
+    return [];
+  }
+}
+
+function extractCompanyName(title, url) {
+  const titleMatch = title.match(/^(.+?)\s*[-|:]/);
+  if (titleMatch) return titleMatch[1].trim();
+
+  const companyPatterns = [
+    /(?:at|@)\s+([A-Z][a-zA-Z\s&]+?)(?:\s+-|\s+\||$)/,
+    /([A-Z][a-zA-Z\s&]+?)\s+(?:is hiring|hiring|careers)/i,
+  ];
+
+  for (const pattern of companyPatterns) {
+    const match = title.match(pattern);
+    if (match) return match[1].trim();
+  }
+
+  try {
+    const urlObj = new URL(url);
+    const domain = urlObj.hostname
+      .replace("www.", "")
+      .replace("careers.", "")
+      .replace("jobs.", "");
+    const name = domain.split(".")[0];
+    return name.charAt(0).toUpperCase() + name.slice(1);
+  } catch {
+    return "Company";
+  }
+}
+
+async function fetchDatabaseJobs() {
+  const jobsResponse = await databases.listDocuments(
+    DATABASE_ID,
+    JOBS_COLLECTION_ID,
+  );
+
+  const jobsWithContent = await Promise.all(
+    jobsResponse.documents.map(async (job) => {
+      try {
+        const jobFileUrl = storage.getFileView(BUCKET_ID, job.file_id);
+        const jobResponse = await fetch(jobFileUrl);
+        const jobText = await jobResponse.text();
+        return {
+          company_name: job.company_name,
+          company_website: job.company_website,
+          content: jobText,
+          source: "database",
+        };
+      } catch (error) {
+        return null;
+      }
+    }),
+  );
+
+  return jobsWithContent.filter((job) => job !== null);
+}
+
 export async function POST(req) {
   try {
-    const { fileId, matchCount = 3 } = await req.json();
+    const {
+      fileId,
+      matchCount = 3,
+      searchMode = "database",
+    } = await req.json();
 
     if (!fileId) {
       return NextResponse.json(
@@ -57,51 +219,46 @@ export async function POST(req) {
       );
     }
 
-    const jobsResponse = await databases.listDocuments(
-      DATABASE_ID,
-      JOBS_COLLECTION_ID,
-    );
+    const resumeData = await extractSkillsAndExperienceFromResume(resumeText);
 
-    if (jobsResponse.documents.length === 0) {
-      return NextResponse.json(
-        { error: "No job listings available" },
-        { status: 404 },
-      );
+    let validJobs = [];
+
+    if (searchMode === "database") {
+      validJobs = await fetchDatabaseJobs();
+    } else if (searchMode === "web") {
+      validJobs = await searchWebJobs(resumeData);
     }
-
-    const jobsWithContent = await Promise.all(
-      jobsResponse.documents.map(async (job) => {
-        try {
-          const jobFileUrl = storage.getFileView(BUCKET_ID, job.file_id);
-          const jobResponse = await fetch(jobFileUrl);
-          const jobText = await jobResponse.text();
-
-          return {
-            company_name: job.company_name,
-            company_website: job.company_website,
-            content: jobText,
-          };
-        } catch (error) {
-          return null;
-        }
-      }),
-    );
-
-    const validJobs = jobsWithContent.filter((job) => job !== null);
 
     if (validJobs.length === 0) {
       return NextResponse.json(
-        { error: "No valid job listings available" },
+        {
+          error:
+            searchMode === "web"
+              ? "No job listings found on the web. Please try database search."
+              : "No job listings available in database.",
+        },
         { status: 404 },
       );
     }
 
-    const prompt = `Analyze this resume and find the top ${requestedMatches} best matching jobs from the listings below. If no jobs match well, clearly state "No matching jobs found" in your response.
+    const sourceLabel = searchMode === "database" ? "our database" : "the web";
+    const skillsInfo =
+      resumeData.skills.length > 0
+        ? `Key Skills: ${resumeData.skills.join(", ")}\n`
+        : "";
+    const roleInfo = resumeData.role ? `Role: ${resumeData.role}\n` : "";
+    const experienceInfo = resumeData.experience
+      ? `Experience: ${resumeData.experience}\n`
+      : "";
 
-RESUME:
+    const prompt = `Analyze this resume and find the top ${requestedMatches} best matching jobs from ${sourceLabel}.
+
+RESUME SUMMARY:
+${skillsInfo}${roleInfo}${experienceInfo}
+FULL RESUME:
 ${resumeText}
 
-JOBS:
+AVAILABLE JOBS (${validJobs.length} total):
 ${validJobs
   .map(
     (job, idx) => `
@@ -114,24 +271,27 @@ ${job.content}
   )
   .join("\n")}
 
-Provide ONLY the top ${requestedMatches} matches in this EXACT format (no emojis, no extra formatting):
+Provide ONLY the top ${requestedMatches} matches in this EXACT format:
 
 ${Array.from({ length: requestedMatches }, (_, i) => {
   return `${i + 1}. [Company Name] - [Job Title]
 Score: [X]%
-Why: [One short sentence max 10 words]
+Why: [One sentence, max 10 words]
 Website: [Company website URL]`;
 }).join("\n\n")}
 
-If there are no good matches (score below 50%), respond with: "No matching jobs found based on the provided resume and available positions."
-
-IMPORTANT: Keep "Why" explanations to maximum 10 words each. Be extremely concise. No emojis or markdown formatting.`;
+IMPORTANT RULES:
+- Keep "Why" explanations to exactly 10 words or less
+- Be extremely concise
+- No emojis or markdown formatting
+- Only include jobs with score above 60%
+- If no good matches exist, say "No matching jobs found"`;
 
     const result = streamText({
       model: groq("llama-3.3-70b-versatile"),
       prompt: prompt,
       temperature: 0.7,
-      maxTokens: requestedMatches === 3 ? 800 : 1500,
+      maxTokens: requestedMatches === 3 ? 1000 : 2000,
     });
 
     return result.toTextStreamResponse();

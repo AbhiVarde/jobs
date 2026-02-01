@@ -153,11 +153,12 @@ export default function Home() {
             </pre>
             <h1 className="sr-only">Jobs</h1>
           </div>
-          <p className="text-lg font-medium text-balance text-muted-foreground ">
-            A semantic job board where companies share their openings in a
-            standardized format. Job seekers upload their resume and AI matches
-            them with the most relevant positions across all companies using
-            intelligent search powered by Exa.
+          <p className="text-sm sm:text-base font-medium text-balance text-muted-foreground">
+            An AI-powered job board with dual search capabilities. Companies
+            post their openings, job seekers upload resumes, and AI finds the
+            perfect matches. Search our curated database for quality
+            opportunities or explore thousands of jobs across the web using
+            Exa's intelligent semantic search.
           </p>
         </div>
 

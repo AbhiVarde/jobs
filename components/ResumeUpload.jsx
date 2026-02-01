@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Table,
   TableBody,
@@ -12,7 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Loader2, ExternalLink } from "lucide-react";
+import { Loader2, ExternalLink, Database, Globe } from "lucide-react";
 import {
   storage,
   databases,
@@ -80,7 +81,7 @@ function AILinearLoader({ steps, active, onDone }) {
   if (!active && visibleLines.length === 0) return null;
 
   return (
-    <div className="w-full">
+    <div className="w-full max-w-3xl mx-auto">
       <div className="relative">
         <div
           ref={codeContainerRef}
@@ -121,26 +122,42 @@ export default function ResumeUpload() {
   const [loading, setLoading] = useState(false);
   const [resumeFile, setResumeFile] = useState(null);
   const [analyzing, setAnalyzing] = useState(false);
-  const [matchResults, setMatchResults] = useState([]);
+  const [databaseResults, setDatabaseResults] = useState([]);
+  const [webResults, setWebResults] = useState([]);
   const [showResults, setShowResults] = useState(false);
   const [showLoader, setShowLoader] = useState(false);
   const [hasMatchedToday, setHasMatchedToday] = useState(false);
+  const [hasWebSearchedToday, setHasWebSearchedToday] = useState(false);
   const [loadingCheck, setLoadingCheck] = useState(true);
   const [currentDocumentId, setCurrentDocumentId] = useState(null);
   const [currentFileId, setCurrentFileId] = useState(null);
-  const [showingCount, setShowingCount] = useState(3);
+  const [databaseShowingCount, setDatabaseShowingCount] = useState(3);
+  const [webShowingCount, setWebShowingCount] = useState(3);
   const [expandLoading, setExpandLoading] = useState(false);
+  const [activeSearchMode, setActiveSearchMode] = useState("database");
+  const [activeTab, setActiveTab] = useState("database");
 
   const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
-  const analysisSteps = [
+  const databaseSteps = [
     "Initializing AI analysis...",
     "Extracting resume content...",
-    "Parsing skills and experience...",
+    "Identifying skills and experience...",
     "Searching job database...",
     "Computing match scores...",
     "Ranking opportunities...",
     "✓ Analysis complete!",
+  ];
+
+  const webSteps = [
+    "Initializing AI analysis...",
+    "Extracting resume content...",
+    "Identifying skills and experience...",
+    "Searching web with Exa AI...",
+    "Fetching job listings from web...",
+    "Computing match scores...",
+    "Ranking opportunities...",
+    "✓ Web search complete!",
   ];
 
   useEffect(() => {
@@ -161,25 +178,39 @@ export default function ResumeUpload() {
             Query.equal("user_id", user.$id),
             Query.greaterThanEqual("$createdAt", today.toISOString()),
             Query.orderDesc("$createdAt"),
-            Query.limit(1),
           ],
         );
 
-        if (response.documents.length > 0) {
-          const latestMatch = response.documents[0];
+        const databaseMatch = response.documents.find(
+          (doc) => doc.search_mode === "database",
+        );
+        const webMatch = response.documents.find(
+          (doc) => doc.search_mode === "web",
+        );
+
+        if (databaseMatch) {
           setHasMatchedToday(true);
           const parsedResults = parseMatchResults(
-            latestMatch.match_results || "",
+            databaseMatch.match_results || "",
           );
-          setMatchResults(parsedResults);
+          setDatabaseResults(parsedResults);
+          setDatabaseShowingCount(databaseMatch.match_count || 3);
+        }
+
+        if (webMatch) {
+          setHasWebSearchedToday(true);
+          const parsedResults = parseMatchResults(webMatch.match_results || "");
+          setWebResults(parsedResults);
+          setWebShowingCount(webMatch.match_count || 3);
+        }
+
+        if (databaseMatch || webMatch) {
           setShowResults(true);
-          setCurrentDocumentId(latestMatch.$id);
-          setCurrentFileId(latestMatch.file_id);
-          setShowingCount(latestMatch.match_count || 3);
+          setCurrentDocumentId(response.documents[0].$id);
+          setCurrentFileId(response.documents[0].file_id);
         }
       } catch (error) {
         console.error("Error checking today match:", error);
-        toast.error("Failed to load previous matches");
       } finally {
         setLoadingCheck(false);
       }
@@ -245,11 +276,9 @@ export default function ResumeUpload() {
     }
 
     setResumeFile(file);
-    setShowResults(false);
-    setMatchResults([]);
   };
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e, mode) => {
     e.preventDefault();
 
     if (!user) {
@@ -263,6 +292,7 @@ export default function ResumeUpload() {
     }
 
     setLoading(true);
+    setActiveSearchMode(mode);
 
     try {
       const fileUpload = await storage.createFile(
@@ -281,6 +311,7 @@ export default function ResumeUpload() {
           match_results: "",
           match_count: 3,
           is_expanded: false,
+          search_mode: mode,
         },
       );
 
@@ -291,13 +322,16 @@ export default function ResumeUpload() {
       setShowResults(true);
       setShowLoader(true);
       setAnalyzing(true);
-      setMatchResults([]);
       setLoading(false);
 
       const response = await fetch("/api/match-jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fileId: fileUpload.$id, matchCount: 3 }),
+        body: JSON.stringify({
+          fileId: fileUpload.$id,
+          matchCount: 3,
+          searchMode: mode,
+        }),
       });
 
       if (!response.ok) {
@@ -321,15 +355,27 @@ export default function ResumeUpload() {
                 match_results: fullText,
               },
             );
-            setMatchResults(parsedResults);
+
+            if (mode === "database") {
+              setDatabaseResults(parsedResults);
+              setHasMatchedToday(true);
+            } else {
+              setWebResults(parsedResults);
+              setHasWebSearchedToday(true);
+            }
+
             setAnalyzing(false);
-            setHasMatchedToday(true);
             break;
           }
           const chunk = decoder.decode(value, { stream: true });
           fullText += chunk;
           const parsedResults = parseMatchResults(fullText);
-          setMatchResults(parsedResults);
+
+          if (mode === "database") {
+            setDatabaseResults(parsedResults);
+          } else {
+            setWebResults(parsedResults);
+          }
         }
       }
     } catch (error) {
@@ -341,7 +387,7 @@ export default function ResumeUpload() {
     }
   };
 
-  const handleSeeMore = async () => {
+  const handleSeeMore = async (mode) => {
     if (!currentFileId || !currentDocumentId) return;
 
     setExpandLoading(true);
@@ -350,7 +396,11 @@ export default function ResumeUpload() {
       const response = await fetch("/api/match-jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fileId: currentFileId, matchCount: 10 }),
+        body: JSON.stringify({
+          fileId: currentFileId,
+          matchCount: 10,
+          searchMode: mode,
+        }),
       });
 
       if (!response.ok) {
@@ -368,25 +418,27 @@ export default function ResumeUpload() {
           const { done, value } = await reader.read();
           if (done) {
             const parsedResults = parseMatchResults(fullText);
-            await databases.updateDocument(
-              DATABASE_ID,
-              RESUMES_COLLECTION_ID,
-              currentDocumentId,
-              {
-                match_results: fullText,
-                match_count: 10,
-                is_expanded: true,
-              },
-            );
-            setMatchResults(parsedResults);
-            setShowingCount(10);
+
+            if (mode === "database") {
+              setDatabaseResults(parsedResults);
+              setDatabaseShowingCount(10);
+            } else {
+              setWebResults(parsedResults);
+              setWebShowingCount(10);
+            }
+
             setAnalyzing(false);
             break;
           }
           const chunk = decoder.decode(value, { stream: true });
           fullText += chunk;
           const parsedResults = parseMatchResults(fullText);
-          setMatchResults(parsedResults);
+
+          if (mode === "database") {
+            setDatabaseResults(parsedResults);
+          } else {
+            setWebResults(parsedResults);
+          }
         }
       }
 
@@ -399,6 +451,85 @@ export default function ResumeUpload() {
     }
   };
 
+  const renderJobTable = (results, showingCount, mode) => {
+    if (results.length === 0) {
+      return (
+        <div className="rounded-md border bg-card/40 px-4 py-3 sm:px-5 sm:py-4 text-center">
+          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            No matching jobs found. Please check back later for new
+            opportunities.
+          </p>
+        </div>
+      );
+    }
+
+    return (
+      <>
+        <div className="rounded-lg border bg-card overflow-hidden">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-12">#</TableHead>
+                <TableHead>Company</TableHead>
+                <TableHead>Job Title</TableHead>
+                <TableHead className="w-24">Score</TableHead>
+                <TableHead>Why It Matches</TableHead>
+                <TableHead className="w-20">Apply</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {results.slice(0, showingCount).map((job, index) => (
+                <TableRow key={index}>
+                  <TableCell className="font-medium">{index + 1}</TableCell>
+                  <TableCell className="font-medium">{job.company}</TableCell>
+                  <TableCell>{job.role}</TableCell>
+                  <TableCell>{job.score}</TableCell>
+                  <TableCell className="text-sm text-muted-foreground">
+                    {job.why}
+                  </TableCell>
+                  <TableCell>
+                    {job.website && (
+                      <a
+                        href={job.website}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-primary hover:underline"
+                      >
+                        <ExternalLink className="h-4 w-4" />
+                      </a>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+        {!analyzing && showingCount < 10 && results.length >= 3 && (
+          <div className="flex justify-center pt-4">
+            <Button
+              onClick={() => handleSeeMore(mode)}
+              variant="outline"
+              disabled={expandLoading}
+            >
+              {expandLoading ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Loading more...
+                </>
+              ) : (
+                "See More"
+              )}
+            </Button>
+          </div>
+        )}
+        <p className="text-xs text-muted-foreground text-center italic pt-4">
+          AI-generated results may contain errors. Please verify before
+          applying.
+        </p>
+      </>
+    );
+  };
+
   if (loadingCheck) {
     return (
       <div className="max-w-5xl flex items-center justify-center py-12">
@@ -407,253 +538,200 @@ export default function ResumeUpload() {
     );
   }
 
-  if (hasMatchedToday && !user) {
-    return null;
-  }
-
-  if (hasMatchedToday) {
-    return (
-      <div className="max-w-5xl">
-        <div className="mb-4 rounded-md border bg-muted/40 px-4 py-3 sm:px-5 sm:py-4">
-          <h3 className="text-sm font-medium text-foreground">
-            Today’s Job Matches
-          </h3>
-          <p className="mt-1 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            You’ve already analyzed your resume today. Come back tomorrow to
-            check fresh job listings.
-          </p>
+  return (
+    <div className="max-w-5xl mx-auto">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+        <div className="flex justify-center mb-6">
+          <TabsList className="grid w-full max-w-xs grid-cols-2">
+            <TabsTrigger value="database">
+              <Database className="h-4 w-4 mr-2" />
+              Database
+            </TabsTrigger>
+            <TabsTrigger value="web">
+              <Globe className="h-4 w-4 mr-2" />
+              Web Search
+            </TabsTrigger>
+          </TabsList>
         </div>
 
-        <div className="space-y-4">
-          <h3 className="text-lg font-medium">Job Matches</h3>
-
-          {matchResults.length === 0 ? (
-            <div className="rounded-md border bg-card/40 px-4 py-3 sm:px-5 sm:py-4 text-center">
-              <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                No matching jobs found. Please check back later for new
-                opportunities.
+        <TabsContent value="database" className="space-y-6">
+          <div className="max-w-3xl mx-auto">
+            <div className="rounded-md border bg-muted/40 px-4 py-3 mb-6">
+              <h4 className="text-sm font-medium flex items-center gap-2">
+                <Database className="h-4 w-4" />
+                Database Search
+              </h4>
+              <p className="text-xs text-muted-foreground mt-1">
+                Search jobs posted by companies on our platform
               </p>
             </div>
-          ) : (
-            <>
-              <div className="rounded-lg border bg-card overflow-hidden">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-12">#</TableHead>
-                      <TableHead>Company</TableHead>
-                      <TableHead>Job Title</TableHead>
-                      <TableHead className="w-24">Score</TableHead>
-                      <TableHead>Why It Matches</TableHead>
-                      <TableHead className="w-20">Apply</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {matchResults.slice(0, showingCount).map((job, index) => (
-                      <TableRow key={index}>
-                        <TableCell className="font-medium">
-                          {index + 1}
-                        </TableCell>
-                        <TableCell className="font-medium">
-                          {job.company}
-                        </TableCell>
-                        <TableCell>{job.role}</TableCell>
-                        <TableCell>{job.score}</TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
-                          {job.why}
-                        </TableCell>
-                        <TableCell>
-                          {job.website && (
-                            <a
-                              href={job.website}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-primary hover:underline"
-                            >
-                              <ExternalLink className="h-4 w-4" />
-                            </a>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-              {!analyzing && showingCount < 10 && matchResults.length >= 3 && (
-                <div className="flex justify-center pt-4">
-                  <Button
-                    onClick={handleSeeMore}
-                    variant="outline"
-                    disabled={expandLoading}
-                  >
-                    {expandLoading ? (
-                      <>
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        Loading more...
-                      </>
-                    ) : (
-                      "See More"
-                    )}
-                  </Button>
+
+            {!hasMatchedToday && (
+              <form
+                onSubmit={(e) => handleSubmit(e, "database")}
+                className="space-y-4"
+              >
+                <div className="space-y-2">
+                  <Label htmlFor="resume-db" className="text-base font-medium">
+                    Upload Your Resume
+                  </Label>
+                  <Input
+                    id="resume-db"
+                    type="file"
+                    accept=".pdf"
+                    onChange={handleFileSelect}
+                    required
+                  />
+                  {resumeFile && (
+                    <p className="text-xs text-muted-foreground">
+                      {resumeFile.name} •{" "}
+                      {(resumeFile.size / 1024 / 1024).toFixed(2)} MB
+                    </p>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    Upload a PDF resume • Max 10MB
+                  </p>
                 </div>
-              )}
-              <p className="text-xs text-muted-foreground text-center italic pt-4">
-                AI-generated results may contain errors. Please verify before
-                applying.
-              </p>
-            </>
-          )}
-        </div>
-      </div>
-    );
-  }
 
-  return (
-    <div className="max-w-5xl">
-      <form onSubmit={handleSubmit} className="w-full space-y-6">
-        <div className="space-y-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="resume" className="text-base font-medium">
-              Upload Your Resume
-            </Label>
-            <p className="text-sm text-muted-foreground">
-              Upload your resume to find matching job opportunities
-            </p>
-          </div>
-
-          <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
-            <Input
-              id="resume"
-              type="file"
-              accept=".pdf"
-              onChange={handleFileSelect}
-              required
-              className="flex-1 min-w-0"
-            />
-
-            <Button
-              type="submit"
-              disabled={loading || !resumeFile || analyzing}
-              className="w-full sm:w-auto shrink-0 flex items-center justify-center gap-2 whitespace-nowrap"
-            >
-              {loading || analyzing ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  {loading ? "Uploading..." : "Analyzing..."}
-                </>
-              ) : (
-                "Find Jobs"
-              )}
-            </Button>
-          </div>
-
-          <div className="space-y-0.5">
-            {resumeFile ? (
-              <p className="text-xs text-muted-foreground truncate">
-                {resumeFile.name} • {(resumeFile.size / 1024 / 1024).toFixed(2)}{" "}
-                MB
-              </p>
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                Upload a PDF resume • Max 10MB
-              </p>
+                <Button
+                  type="submit"
+                  disabled={loading || !resumeFile || analyzing}
+                  className="w-full"
+                >
+                  {loading || (analyzing && activeSearchMode === "database") ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                      {loading ? "Uploading..." : "Analyzing..."}
+                    </>
+                  ) : (
+                    "Search Database"
+                  )}
+                </Button>
+              </form>
             )}
           </div>
-        </div>
-      </form>
 
-      {showResults && (
-        <div className="mt-8 space-y-4">
-          <h3 className="text-lg font-medium">Job Matches</h3>
-
-          {showLoader && matchResults.length === 0 && (
-            <AILinearLoader
-              steps={analysisSteps}
-              active={showLoader}
-              onDone={() => setShowLoader(false)}
-            />
-          )}
-
-          {matchResults.length === 0 && !analyzing && !showLoader && (
-            <div className="rounded-lg border bg-card p-8 text-center">
-              <p className="text-muted-foreground">
-                No matching jobs found. Please try again later when new
-                positions are available.
-              </p>
+          {hasMatchedToday && (
+            <div className="space-y-4">
+              <div className="rounded-md border bg-muted/40 px-4 py-3">
+                <p className="text-sm text-muted-foreground">
+                  You've searched the database today. Results shown below.
+                </p>
+              </div>
+              {renderJobTable(
+                databaseResults,
+                databaseShowingCount,
+                "database",
+              )}
             </div>
           )}
 
-          {matchResults.length > 0 && (
-            <>
-              <div className="rounded-lg border bg-card overflow-hidden">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-12">#</TableHead>
-                      <TableHead>Company</TableHead>
-                      <TableHead>Job Title</TableHead>
-                      <TableHead className="w-24">Score</TableHead>
-                      <TableHead>Why It Matches</TableHead>
-                      <TableHead className="w-20">Apply</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {matchResults.slice(0, showingCount).map((job, index) => (
-                      <TableRow key={index}>
-                        <TableCell className="font-medium">
-                          {index + 1}
-                        </TableCell>
-                        <TableCell className="font-medium">
-                          {job.company}
-                        </TableCell>
-                        <TableCell>{job.role}</TableCell>
-                        <TableCell>{job.score}</TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
-                          {job.why}
-                        </TableCell>
-                        <TableCell>
-                          {job.website && (
-                            <a
-                              href={job.website}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-primary hover:underline"
-                            >
-                              <ExternalLink className="h-4 w-4" />
-                            </a>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+          {showResults &&
+            activeSearchMode === "database" &&
+            !hasMatchedToday && (
+              <div className="space-y-4 mt-8">
+                {showLoader && databaseResults.length === 0 && (
+                  <AILinearLoader
+                    steps={databaseSteps}
+                    active={showLoader}
+                    onDone={() => setShowLoader(false)}
+                  />
+                )}
+                {databaseResults.length > 0 &&
+                  renderJobTable(
+                    databaseResults,
+                    databaseShowingCount,
+                    "database",
+                  )}
               </div>
-              {!analyzing && showingCount < 10 && matchResults.length >= 3 && (
-                <div className="flex justify-center pt-4">
-                  <Button
-                    onClick={handleSeeMore}
-                    variant="outline"
-                    disabled={expandLoading}
-                  >
-                    {expandLoading ? (
-                      <>
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        Loading more...
-                      </>
-                    ) : (
-                      "See More"
-                    )}
-                  </Button>
-                </div>
-              )}
-              <p className="text-xs text-muted-foreground text-center italic pt-4">
-                AI-generated results may contain errors. Please verify before
-                applying.
+            )}
+        </TabsContent>
+
+        <TabsContent value="web" className="space-y-6">
+          <div className="max-w-3xl mx-auto">
+            <div className="rounded-md border bg-muted/40 px-4 py-3 mb-6">
+              <h4 className="text-sm font-medium flex items-center gap-2">
+                <Globe className="h-4 w-4" />
+                Web Search with Exa AI
+              </h4>
+              <p className="text-xs text-muted-foreground mt-1">
+                Search jobs across the internet using AI-powered search
               </p>
-            </>
+            </div>
+
+            {!hasWebSearchedToday && (
+              <form
+                onSubmit={(e) => handleSubmit(e, "web")}
+                className="space-y-4"
+              >
+                <div className="space-y-2">
+                  <Label htmlFor="resume-web" className="text-base font-medium">
+                    Upload Your Resume
+                  </Label>
+                  <Input
+                    id="resume-web"
+                    type="file"
+                    accept=".pdf"
+                    onChange={handleFileSelect}
+                    required
+                  />
+                  {resumeFile && (
+                    <p className="text-xs text-muted-foreground">
+                      {resumeFile.name} •{" "}
+                      {(resumeFile.size / 1024 / 1024).toFixed(2)} MB
+                    </p>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    Upload a PDF resume • Max 10MB
+                  </p>
+                </div>
+
+                <Button
+                  type="submit"
+                  disabled={loading || !resumeFile || analyzing}
+                  className="w-full"
+                >
+                  {loading || (analyzing && activeSearchMode === "web") ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                      {loading ? "Uploading..." : "Searching..."}
+                    </>
+                  ) : (
+                    "Search Web"
+                  )}
+                </Button>
+              </form>
+            )}
+          </div>
+
+          {hasWebSearchedToday && (
+            <div className="space-y-4">
+              <div className="rounded-md border bg-muted/40 px-4 py-3">
+                <p className="text-sm text-muted-foreground">
+                  You've searched the web today. Results shown below.
+                </p>
+              </div>
+              {renderJobTable(webResults, webShowingCount, "web")}
+            </div>
           )}
-        </div>
-      )}
+
+          {showResults &&
+            activeSearchMode === "web" &&
+            !hasWebSearchedToday && (
+              <div className="space-y-4 mt-8">
+                {showLoader && webResults.length === 0 && (
+                  <AILinearLoader
+                    steps={webSteps}
+                    active={showLoader}
+                    onDone={() => setShowLoader(false)}
+                  />
+                )}
+                {webResults.length > 0 &&
+                  renderJobTable(webResults, webShowingCount, "web")}
+              </div>
+            )}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
