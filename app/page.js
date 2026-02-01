@@ -151,16 +151,18 @@ export default function Home() {
 ╚█████╔╝╚██████╔╝██████╔╝███████║
  ╚════╝  ╚═════╝ ╚═════╝ ╚══════╝`}
             </pre>
-
             <h1 className="sr-only">Jobs</h1>
           </div>
-          <p className="text-muted-foreground max-w-md leading-relaxed">
-            Semantic job matching powered by AI
+          <p className="text-lg font-medium text-balance text-muted-foreground ">
+            A semantic job board where companies share their openings in a
+            standardized format. Job seekers upload their resume and AI matches
+            them with the most relevant positions across all companies using
+            intelligent search powered by Exa.
           </p>
         </div>
 
         <Tabs defaultValue="companies" className="w-full">
-          <TabsList className="grid w-full grid-cols-2 mb-8">
+          <TabsList className="grid w-full grid-cols-2 mb-2">
             <TabsTrigger value="companies">Companies</TabsTrigger>
             <TabsTrigger value="seekers">Job Seekers</TabsTrigger>
           </TabsList>
@@ -171,7 +173,7 @@ export default function Home() {
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   type="search"
-                  placeholder="Search companies (e.g., exa/jobs, mintlify/jobs)"
+                  placeholder="Search companies..."
                   className="pl-10"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
