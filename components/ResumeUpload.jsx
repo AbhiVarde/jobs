@@ -18,6 +18,7 @@ import {
   storage,
   databases,
   DATABASE_ID,
+  JOBS_COLLECTION_ID,
   RESUMES_COLLECTION_ID,
   BUCKET_ID,
   ID,
@@ -117,7 +118,7 @@ function AILinearLoader({ steps, active, onDone }) {
   );
 }
 
-export default function ResumeUpload() {
+export default function ResumeUpload({ jobs = [] }) {
   const { user } = useAuth();
   const [loading, setLoading] = useState(false);
   const [hasDatabaseJobs, setHasDatabaseJobs] = useState(true);
@@ -169,15 +170,23 @@ export default function ResumeUpload() {
           DATABASE_ID,
           JOBS_COLLECTION_ID,
         );
-        setHasDatabaseJobs(response.documents.length > 0);
+        const hasJobs = response.documents.length > 0;
+        setHasDatabaseJobs(hasJobs);
+
+        if (!hasJobs && activeTab === "database") {
+          setActiveTab("web");
+        }
       } catch (error) {
         console.error("Error checking database jobs:", error);
         setHasDatabaseJobs(false);
+        if (activeTab === "database") {
+          setActiveTab("web");
+        }
       }
     };
 
     checkDatabaseJobs();
-  }, []);
+  }, [jobs, activeTab]);
 
   useEffect(() => {
     const checkTodayMatch = async () => {

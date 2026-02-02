@@ -294,7 +294,7 @@ export default function Home() {
           </TabsContent>
 
           <TabsContent value="seekers" className="space-y-6">
-            <ResumeUpload />
+            <ResumeUpload jobs={jobs} />
           </TabsContent>
         </Tabs>
       </div>
