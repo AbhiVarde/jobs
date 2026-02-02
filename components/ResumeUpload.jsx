@@ -222,14 +222,18 @@ export default function ResumeUpload({ jobs = [] }) {
             databaseMatch.match_results || "",
           );
           setDatabaseResults(parsedResults);
-          setDatabaseShowingCount(databaseMatch.match_count || 3);
+          const count = databaseMatch.is_expanded
+            ? 10
+            : databaseMatch.match_count || 3;
+          setDatabaseShowingCount(count);
         }
 
         if (webMatch) {
           setHasWebSearchedToday(true);
           const parsedResults = parseMatchResults(webMatch.match_results || "");
           setWebResults(parsedResults);
-          setWebShowingCount(webMatch.match_count || 3);
+          const count = webMatch.is_expanded ? 10 : webMatch.match_count || 3;
+          setWebShowingCount(count);
         }
 
         if (databaseMatch || webMatch) {
@@ -459,6 +463,17 @@ export default function ResumeUpload({ jobs = [] }) {
           if (done) {
             const parsedResults = parseMatchResults(fullText);
 
+            await databases.updateDocument(
+              DATABASE_ID,
+              RESUMES_COLLECTION_ID,
+              currentDocumentId,
+              {
+                match_results: fullText,
+                match_count: 10,
+                is_expanded: true,
+              },
+            );
+
             if (mode === "database") {
               setDatabaseResults(parsedResults);
               setDatabaseShowingCount(10);
@@ -544,7 +559,7 @@ export default function ResumeUpload({ jobs = [] }) {
             </TableBody>
           </Table>
         </div>
-        {!analyzing && showingCount < 10 && results.length >= 3 && (
+        {!analyzing && showingCount === 3 && results.length >= 3 && (
           <div className="flex justify-center pt-4">
             <Button
               onClick={() => handleSeeMore(mode)}
