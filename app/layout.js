@@ -3,6 +3,7 @@ import "./globals.css";
 import { Toaster } from "sonner";
 import { ThemeProvider } from "next-themes";
 import { AuthProvider } from "@/lib/AuthContext";
+import { Analytics } from "@vercel/analytics/next";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -21,9 +22,7 @@ export const metadata = {
   },
   description:
     "AI-powered job matching platform. Upload your resume and discover opportunities from our curated database or across the entire web using Exa's intelligent semantic search.",
-
   applicationName: "Jobs",
-
   keywords: [
     "AI job search",
     "job matching",
@@ -34,11 +33,10 @@ export const metadata = {
     "career opportunities",
     "automated job matching",
   ],
-
   openGraph: {
     title: "Jobs // AI-Powered Job Matching",
     description:
-      "Upload your resume once and let AI discover the best opportunities. Search our database or explore thousands of jobs across the web.",
+      "Upload your resume once and let AI discover the best opportunities.",
     type: "website",
     url: "https://jobs.abhivarde.in",
     siteName: "Jobs",
@@ -51,7 +49,6 @@ export const metadata = {
       },
     ],
   },
-
   twitter: {
     card: "summary_large_image",
     title: "Jobs // AI-Powered Job Matching",
@@ -71,6 +68,7 @@ export default function RootLayout({ children }) {
           <AuthProvider>
             {children}
             <Toaster position="bottom-right" />
+            <Analytics />
           </AuthProvider>
         </ThemeProvider>
       </body>
