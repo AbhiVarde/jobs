@@ -120,6 +120,7 @@ function AILinearLoader({ steps, active, onDone }) {
 export default function ResumeUpload() {
   const { user } = useAuth();
   const [loading, setLoading] = useState(false);
+  const [hasDatabaseJobs, setHasDatabaseJobs] = useState(true);
   const [databaseFile, setDatabaseFile] = useState();
   const [webFile, setWebFile] = useState();
   const [analyzing, setAnalyzing] = useState(false);
@@ -160,6 +161,23 @@ export default function ResumeUpload() {
     "Ranking opportunities...",
     "✓ Web search complete!",
   ];
+
+  useEffect(() => {
+    const checkDatabaseJobs = async () => {
+      try {
+        const response = await databases.listDocuments(
+          DATABASE_ID,
+          JOBS_COLLECTION_ID,
+        );
+        setHasDatabaseJobs(response.documents.length > 0);
+      } catch (error) {
+        console.error("Error checking database jobs:", error);
+        setHasDatabaseJobs(false);
+      }
+    };
+
+    checkDatabaseJobs();
+  }, []);
 
   useEffect(() => {
     const checkTodayMatch = async () => {
@@ -556,7 +574,7 @@ export default function ResumeUpload() {
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
         <div className="flex justify-center mb-6">
           <TabsList className="grid w-full max-w-xs grid-cols-2">
-            <TabsTrigger value="database">
+            <TabsTrigger value="database" disabled={!hasDatabaseJobs}>
               <Database className="h-4 w-4" />
               Database
             </TabsTrigger>
@@ -569,6 +587,14 @@ export default function ResumeUpload() {
 
         <TabsContent value="database" className="space-y-6">
           <div className="max-w-3xl mx-auto">
+            {!hasDatabaseJobs && (
+              <div className="rounded-md border bg-destructive/10 px-4 py-3 mb-4">
+                <p className="text-sm text-destructive font-medium">
+                  No jobs available in database. Please use Web Search instead.
+                </p>
+              </div>
+            )}
+
             <div className="rounded-md border bg-muted/40 px-4 py-3 mb-4">
               <h4 className="text-sm font-medium flex items-center gap-2">
                 <Database className="h-4 w-4" />
@@ -595,12 +621,15 @@ export default function ResumeUpload() {
                       accept=".pdf"
                       onChange={(e) => handleFileSelect(e, "database")}
                       required
+                      disabled={!hasDatabaseJobs}
                     />
                   </div>
 
                   <Button
                     type="submit"
-                    disabled={loading || !databaseFile || analyzing}
+                    disabled={
+                      loading || !databaseFile || analyzing || !hasDatabaseJobs
+                    }
                     className="sm:w-auto w-full"
                   >
                     {loading ||
