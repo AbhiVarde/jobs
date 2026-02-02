@@ -137,6 +137,7 @@ export default function ResumeUpload() {
   const [expandLoading, setExpandLoading] = useState(false);
   const [activeSearchMode, setActiveSearchMode] = useState("database");
   const [activeTab, setActiveTab] = useState("database");
+  const [cachedWebJobs, setCachedWebJobs] = useState(null);
   const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
   const databaseSteps = [
@@ -336,6 +337,15 @@ export default function ResumeUpload() {
         }),
       });
 
+      if (mode === "web") {
+        const cachedJobs = response.headers.get("X-Cached-Jobs");
+        if (cachedJobs) {
+          setCachedWebJobs(
+            JSON.parse(Buffer.from(cachedJobs, "base64").toString()),
+          );
+        }
+      }
+
       if (!response.ok) {
         throw new Error("Failed to analyze resume");
       }
@@ -402,6 +412,7 @@ export default function ResumeUpload() {
           fileId: currentFileId,
           matchCount: 10,
           searchMode: mode,
+          cachedWebJobs: mode === "web" ? cachedWebJobs : undefined,
         }),
       });
 

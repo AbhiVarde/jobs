@@ -195,6 +195,7 @@ export async function POST(req) {
       fileId,
       matchCount = 3,
       searchMode = "database",
+      cachedWebJobs,
     } = await req.json();
 
     if (!fileId) {
@@ -226,7 +227,11 @@ export async function POST(req) {
     if (searchMode === "database") {
       validJobs = await fetchDatabaseJobs();
     } else if (searchMode === "web") {
-      validJobs = await searchWebJobs(resumeData);
+      if (cachedWebJobs && cachedWebJobs.length > 0) {
+        validJobs = cachedWebJobs;
+      } else {
+        validJobs = await searchWebJobs(resumeData);
+      }
     }
 
     if (validJobs.length === 0) {
@@ -294,7 +299,15 @@ IMPORTANT RULES:
       maxTokens: requestedMatches === 3 ? 1000 : 2000,
     });
 
-    return result.toTextStreamResponse();
+    const headers = new Headers();
+    if (searchMode === "web" && !cachedWebJobs) {
+      headers.set(
+        "X-Cached-Jobs",
+        Buffer.from(JSON.stringify(validJobs)).toString("base64"),
+      );
+    }
+
+    return result.toTextStreamResponse({ headers });
   } catch (error) {
     console.error("Error:", error);
     return NextResponse.json(
