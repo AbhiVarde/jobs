@@ -125,8 +125,8 @@ export default function Home() {
     <>
       <Navbar />
       <div className="min-h-screen max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-12">
-        <div className="mb-8 flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-8">
-          <div className="shrink-0">
+        <div className="mb-8 flex flex-col items-center gap-4 text-center lg:flex-row lg:items-start lg:gap-8 lg:text-left">
+          <div className="shrink-0 flex justify-center lg:justify-start">
             <pre
               aria-hidden="true"
               className="
@@ -153,7 +153,7 @@ export default function Home() {
             </pre>
             <h1 className="sr-only">Jobs</h1>
           </div>
-          <p className="text-sm sm:text-base font-medium text-balance text-muted-foreground">
+          <p className="text-sm sm:text-base font-medium text-balance text-muted-foreground text-center lg:text-left">
             An AI-powered job board with dual search capabilities. Companies
             post their openings, job seekers upload resumes, and AI finds the
             perfect matches. Search our curated database for quality
@@ -161,7 +161,6 @@ export default function Home() {
             Exa's intelligent semantic search.
           </p>
         </div>
-
         <Tabs defaultValue="companies" className="w-full">
           <TabsList className="grid w-full grid-cols-2 mb-2">
             <TabsTrigger value="companies">Companies</TabsTrigger>
