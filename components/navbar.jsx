@@ -74,6 +74,13 @@ export default function Navbar() {
               Docs
             </Link>
 
+            <Link
+              href="/faqs"
+              className="text-sm text-muted-foreground transition hover:text-foreground"
+            >
+              Faqs
+            </Link>
+
             <Button
               variant="ghost"
               size="icon"
@@ -104,25 +111,26 @@ export default function Navbar() {
                         </Avatar>
                       </Button>
                     </DropdownMenuTrigger>
+
                     <DropdownMenuContent align="end" className="w-56">
-                      <div className="flex items-center justify-start gap-2 p-2">
-                        <div className="flex flex-col space-y-1">
-                          <p className="text-sm font-medium">{user.name}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {user.email}
-                          </p>
-                        </div>
+                      <div className="flex flex-col gap-1 p-2">
+                        <p className="text-sm font-medium">{user.name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {user.email}
+                        </p>
                       </div>
+
                       <DropdownMenuSeparator />
+
                       <DropdownMenuItem onClick={handleLogout}>
-                        <LogOut className="h-4 w-4" />
+                        <LogOut className="h-4 w-4 mr-2" />
                         Logout
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
                 ) : (
                   <Button variant="default" size="sm" onClick={loginWithGithub}>
-                    <Github className="h-4 w-4" />
+                    <Github className="h-4 w-4 mr-2" />
                     Login
                   </Button>
                 )}
