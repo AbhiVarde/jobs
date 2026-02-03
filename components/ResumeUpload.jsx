@@ -593,16 +593,19 @@ export default function ResumeUpload({ jobs = [] }) {
     );
   }
 
+  const isBusy = loading || analyzing || showLoader || expandLoading;
+
   return (
     <div className="max-w-5xl mx-auto">
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
         <div className="flex justify-center mb-6">
           <TabsList className="grid w-full max-w-xs grid-cols-2">
-            <TabsTrigger value="database" disabled={!hasDatabaseJobs}>
+            <TabsTrigger value="database" disabled={!hasDatabaseJobs || isBusy}>
               <Database className="h-4 w-4" />
               Database
             </TabsTrigger>
-            <TabsTrigger value="web">
+
+            <TabsTrigger value="web" disabled={isBusy}>
               <Globe className="h-4 w-4" />
               Web Search
             </TabsTrigger>
