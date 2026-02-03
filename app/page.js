@@ -11,7 +11,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Search, Pencil, Trash2 } from "lucide-react";
+import {
+  Search,
+  Pencil,
+  Trash2,
+  ChevronRight,
+  Heart,
+  Coffee,
+} from "lucide-react";
 import AddJobDialog from "@/components/dialogs/AddJobDialog";
 import {
   databases,
@@ -122,24 +129,24 @@ export default function Home() {
 
   return (
     <>
-      <div className="mb-8 flex flex-col items-center gap-4 text-center lg:flex-row lg:items-start lg:gap-8 lg:text-left">
-        <div className="shrink-0 flex justify-center lg:justify-start">
+      <div className="mb-8 flex flex-col items-center gap-4 text-center lg:flex-row lg:items-stretch lg:gap-8 lg:text-left">
+        <div className="shrink-0 flex h-full items-center justify-center lg:justify-start">
           <pre
             aria-hidden="true"
             className="
-    text-[13px] lg:text-[16px]
-    leading-[120%]
-    text-black dark:text-white
-    select-none
-    whitespace-pre
-    font-(--font-geist-mono)
-    not-italic
-    [letter-spacing:0]
-    [font-variant-ligatures:none]
-    [text-rendering:optimizeSpeed]
-    [-webkit-font-smoothing:none]
-    [-moz-osx-font-smoothing:unset]
-  "
+        text-[13px] lg:text-[16px]
+        leading-[120%]
+        text-black dark:text-white
+        select-none
+        whitespace-pre
+        font-(--font-geist-mono)
+        not-italic
+        [letter-spacing:0]
+        [font-variant-ligatures:none]
+        [text-rendering:optimizeSpeed]
+        [-webkit-font-smoothing:none]
+        [-moz-osx-font-smoothing:unset]
+      "
           >
             {`     ██╗ ██████╗ ██████╗ ███████╗
      ██║██╔═══██╗██╔══██╗██╔════╝
@@ -150,14 +157,41 @@ export default function Home() {
           </pre>
           <h1 className="sr-only">Jobs</h1>
         </div>
-        <p className="text-sm sm:text-base font-medium text-balance text-muted-foreground text-center lg:text-left">
-          An AI-powered job board with dual search capabilities. Companies post
-          their openings, job seekers upload resumes, and AI finds the perfect
-          matches. Search our curated database for quality opportunities or
-          explore thousands of jobs across the web using Exa's intelligent
-          semantic search.
-        </p>
+
+        <div className="flex h-full flex-col justify-center gap-3">
+          <p className="text-sm sm:text-base font-medium text-balance text-muted-foreground text-center lg:text-left">
+            An AI-powered job board with dual search capabilities where
+            companies post openings via jobs.md, job seekers upload resumes, and
+            AI matches the best opportunities across curated listings and the
+            web using Exa’s semantic search.
+          </p>
+
+          <div className="flex items-center justify-center gap-4 text-sm text-muted-foreground lg:justify-start">
+            <a
+              href="https://github.com/sponsors/AbhiVarde"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group flex items-center gap-1 transition-colors hover:text-foreground"
+            >
+              <Heart className="h-4 w-4" />
+              <span>Sponsor</span>
+              <ChevronRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" />
+            </a>
+
+            <a
+              href="https://buymeacoffee.com/abhivarde9h"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group flex items-center gap-1 transition-colors hover:text-foreground"
+            >
+              <Coffee className="h-4 w-4" />
+              <span>Coffee</span>
+              <ChevronRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1" />
+            </a>
+          </div>
+        </div>
       </div>
+
       <Tabs defaultValue="companies" className="w-full">
         <TabsList className="grid w-full grid-cols-2 mb-2">
           <TabsTrigger value="companies">Companies</TabsTrigger>

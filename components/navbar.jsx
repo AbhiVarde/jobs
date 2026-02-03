@@ -29,31 +29,18 @@ export default function Navbar() {
     try {
       await logout();
       toast.success("Logged out successfully");
-    } catch (error) {
+    } catch {
       toast.error("Failed to logout");
     }
   };
 
-  const getGithubUsername = () => {
-    if (user?.email) {
-      return user.email.split("@")[0];
-    }
-    return user?.$id || "user";
-  };
-
   const getAvatarUrl = () => {
-    if (githubUsername) {
-      return `https://github.com/${githubUsername}.png`;
-    }
-    if (user?.email) {
-      return `https://avatar.vercel.sh/${user.email}`;
-    }
+    if (githubUsername) return `https://github.com/${githubUsername}.png`;
+    if (user?.email) return `https://avatar.vercel.sh/${user.email}`;
     return null;
   };
 
-  if (!mounted) {
-    return null;
-  }
+  if (!mounted) return null;
 
   return (
     <nav className="fixed top-0 left-0 right-0 z-50 bg-background/70 backdrop-blur">
@@ -78,64 +65,77 @@ export default function Navbar() {
               href="/faqs"
               className="text-sm text-muted-foreground transition hover:text-foreground"
             >
-              Faqs
+              FAQs
             </Link>
 
             <Button
               variant="ghost"
               size="icon"
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              className="h-6 w-6"
+              className="h-4 w-4"
             >
               {theme === "dark" ? (
-                <Sun className="h-3 w-3" />
+                <Sun className="h-4 w-4" />
               ) : (
-                <Moon className="h-3 w-3" />
+                <Moon className="h-4 w-4" />
               )}
             </Button>
 
-            {!loading && (
-              <>
-                {user ? (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        className="h-9 w-9 rounded-full p-0"
-                      >
-                        <Avatar className="h-8 w-8">
-                          <AvatarImage src={getAvatarUrl()} alt={user.name} />
-                          <AvatarFallback>
-                            {user.name?.charAt(0).toUpperCase() || "U"}
-                          </AvatarFallback>
-                        </Avatar>
-                      </Button>
-                    </DropdownMenuTrigger>
+            {!loading &&
+              (user ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      className="h-9 w-9 rounded-full p-0"
+                    >
+                      <Avatar className="h-8 w-8">
+                        <AvatarImage src={getAvatarUrl()} alt={user.name} />
+                        <AvatarFallback>
+                          {user.name?.charAt(0).toUpperCase() || "U"}
+                        </AvatarFallback>
+                      </Avatar>
+                    </Button>
+                  </DropdownMenuTrigger>
 
-                    <DropdownMenuContent align="end" className="w-56">
-                      <div className="flex flex-col gap-1 p-2">
-                        <p className="text-sm font-medium">{user.name}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {user.email}
-                        </p>
-                      </div>
+                  <DropdownMenuContent align="end" className="w-56">
+                    <div className="flex flex-col gap-1 p-2">
+                      <p className="text-sm font-medium">{user.name}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {user.email}
+                      </p>
+                    </div>
 
-                      <DropdownMenuSeparator />
+                    <DropdownMenuSeparator />
 
-                      <DropdownMenuItem onClick={handleLogout}>
-                        <LogOut className="h-4 w-4 mr-2" />
-                        Logout
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                ) : (
-                  <Button variant="default" size="sm" onClick={loginWithGithub}>
-                    <Github className="h-4 w-4 mr-2" />
+                    <DropdownMenuItem onClick={handleLogout}>
+                      <LogOut className="h-4 w-4" />
+                      Logout
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : (
+                <>
+                  <Button
+                    variant="default"
+                    size="sm"
+                    onClick={loginWithGithub}
+                    className="hidden sm:flex"
+                  >
+                    <Github className="h-2 w-2" />
                     Login
                   </Button>
-                )}
-              </>
-            )}
+
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={loginWithGithub}
+                    className="sm:hidden h-8 w-8"
+                  >
+                    <Github className="h-4 w-4" />
+                  </Button>
+                </>
+              ))}
           </div>
         </div>
       </div>
