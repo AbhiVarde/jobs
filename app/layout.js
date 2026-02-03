@@ -4,6 +4,8 @@ import { Toaster } from "sonner";
 import { ThemeProvider } from "next-themes";
 import { AuthProvider } from "@/lib/AuthContext";
 import { Analytics } from "@vercel/analytics/next";
+import Navbar from "@/components/navbar";
+import { Footer } from "@/components/footer";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -66,7 +68,11 @@ export default function RootLayout({ children }) {
       >
         <ThemeProvider attribute="class" defaultTheme="dark">
           <AuthProvider>
-            {children}
+            <Navbar />
+            <main className="min-h-screen max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-10">
+              {children}
+            </main>
+            <Footer />
             <Toaster position="bottom-right" />
             <Analytics />
           </AuthProvider>
