@@ -98,30 +98,61 @@ async function searchWebJobs(resumeData) {
     const industryQuery = industry || "";
 
     const query =
-      `${roleQuery} ${skillsQuery} ${industryQuery} job openings hiring careers`.trim();
+      `${roleQuery} ${skillsQuery} ${industryQuery} careers company hiring`.trim();
 
     const result = await exa.searchAndContents(query, {
       type: "neural",
-      numResults: 20,
-      text: { maxCharacters: 2000 },
+      numResults: 30,
+      text: { maxCharacters: 3000 },
       useAutoprompt: true,
     });
+
+    const excludedDomains = [
+      "naukri.com",
+      "indeed.com",
+      "linkedin.com",
+      "glassdoor.com",
+      "monster.com",
+      "shine.com",
+      "timesjobs.com",
+      "foundit.in",
+      "instahyre.com",
+      "jobstreet.com",
+      "recruit.net",
+      "careerbuilder.com",
+      "simplyhired.com",
+      "ziprecruiter.com",
+    ];
 
     return result.results
       .filter((job) => {
         const url = job.url.toLowerCase();
         const title = job.title.toLowerCase();
-        return (
+
+        const isExcludedDomain = excludedDomains.some((domain) =>
+          url.includes(domain),
+        );
+        if (isExcludedDomain) return false;
+
+        const isCareerPage =
           url.includes("careers") ||
-          url.includes("jobs") ||
-          url.includes("job") ||
-          url.includes("hiring") ||
-          url.includes("apply") ||
+          url.includes("/jobs") ||
+          url.includes("job-openings") ||
+          url.includes("opportunities") ||
+          url.includes("join-us") ||
+          url.includes("work-with-us") ||
+          url.includes("twitter.com/") ||
+          url.includes("x.com/");
+
+        const hasJobKeywords =
           title.includes("job") ||
           title.includes("career") ||
           title.includes("hiring") ||
-          title.includes("position")
-        );
+          title.includes("opening") ||
+          title.includes("position") ||
+          title.includes("role");
+
+        return isCareerPage || hasJobKeywords;
       })
       .map((job) => ({
         company_name: extractCompanyName(job.title, job.url),
@@ -256,10 +287,11 @@ export async function POST(req) {
       ? `Experience: ${resumeData.experience}\n`
       : "";
 
-    const prompt = `Analyze this resume and find the top ${requestedMatches} best matching jobs from ${sourceLabel}.
+    const prompt = `You are an expert job matching AI. Analyze the resume and rank jobs based on EXACT skill matches, experience level, and job requirements fit.
 
 RESUME SUMMARY:
 ${skillsInfo}${roleInfo}${experienceInfo}
+
 FULL RESUME:
 ${resumeText}
 
@@ -267,36 +299,48 @@ AVAILABLE JOBS (${validJobs.length} total):
 ${validJobs
   .map(
     (job, idx) => `
-${idx + 1}. Company: ${job.company_name}
+JOB ${idx + 1}:
+Company: ${job.company_name}
 Website: ${job.company_website}
-
-${job.content}
+Description: ${job.content}
 ---
 `,
   )
   .join("\n")}
 
-Provide ONLY the top ${requestedMatches} matches in this EXACT format:
+RANKING CRITERIA (in order of importance):
+1. Required Skills Match (40%): Count how many of the candidate's skills directly match job requirements
+2. Experience Level Match (30%): Does years of experience align with job seniority level?
+3. Role Relevance (20%): Is the job title/role related to candidate's background?
+4. Industry Fit (10%): Does the industry match candidate's experience?
+
+Calculate match scores carefully:
+- 90-100%: Perfect match (most/all required skills + experience level fits exactly)
+- 75-89%: Strong match (majority of skills + experience close)
+- 60-74%: Good match (several key skills + some experience overlap)
+- Below 60%: Poor match (few skills or major experience mismatch)
+
+Provide ONLY the top ${requestedMatches} jobs with scores 60% or above in this EXACT format:
 
 ${Array.from({ length: requestedMatches }, (_, i) => {
   return `${i + 1}. [Company Name] - [Job Title]
 Score: [X]%
-Why: [One sentence, max 10 words]
+Why: [One sentence explaining the skill/experience match, max 12 words]
 Website: [Company website URL]`;
 }).join("\n\n")}
 
-IMPORTANT RULES:
-- Keep "Why" explanations to exactly 10 words or less
-- Be extremely concise
-- No emojis or markdown formatting
-- Only include jobs with score above 60%
-- If no good matches exist, say "No matching jobs found"`;
+RULES:
+- Be strict with scoring - only give 85%+ for near-perfect matches
+- "Why" must mention specific matching skills or experience level
+- Keep "Why" under 12 words
+- Only include jobs scoring 60% or higher
+- If no jobs score 60%+, respond with: "No matching jobs found with sufficient skill overlap"`;
 
     const result = streamText({
       model: groq("llama-3.3-70b-versatile"),
       prompt: prompt,
-      temperature: 0.7,
-      maxTokens: requestedMatches === 3 ? 1000 : 2000,
+      temperature: 0.5,
+      maxTokens: requestedMatches === 3 ? 1200 : 2500,
     });
 
     const headers = new Headers();
