@@ -8,8 +8,6 @@
   </p>
 </div>
 
----
-
 ## Overview
 
 **Jobs** is an AI-powered job matching platform with dual search capabilities. Companies post their openings, job seekers upload resumes, and intelligent AI finds the perfect matches—either from our curated database or across the entire web using Exa's semantic search.
