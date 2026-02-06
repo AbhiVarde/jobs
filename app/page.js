@@ -11,7 +11,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Search, Heart, Coffee, ChevronRight, Trash2 } from "lucide-react";
+import {
+  Search,
+  Heart,
+  Coffee,
+  ChevronRight,
+  Trash2,
+  RefreshCw,
+} from "lucide-react";
 import SubmitCompanyDialog from "@/components/dialogs/SubmitCompanyDialog";
 import {
   databases,
@@ -33,6 +40,23 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+
+function formatLastUpdated(dateString) {
+  if (!dateString) return "Never updated";
+
+  const date = new Date(dateString);
+  const now = new Date();
+  const diffInHours = Math.floor((now - date) / (1000 * 60 * 60));
+
+  if (diffInHours < 1) return "Just now";
+  if (diffInHours < 24) return `${diffInHours}h ago`;
+
+  const diffInDays = Math.floor(diffInHours / 24);
+  if (diffInDays === 1) return "Yesterday";
+  if (diffInDays < 7) return `${diffInDays}d ago`;
+
+  return date.toLocaleDateString();
+}
 
 export default function Home() {
   const { user } = useAuth();
@@ -90,12 +114,6 @@ export default function Home() {
     } finally {
       setDeleting(false);
     }
-  };
-
-  const handleEditComplete = () => {
-    setEditDialogOpen(false);
-    setCompanyToEdit(null);
-    fetchCompanies();
   };
 
   const filteredCompanies = companies.filter((company) =>
@@ -206,9 +224,12 @@ export default function Home() {
                 <TableRow>
                   <TableHead className="w-16">#</TableHead>
                   <TableHead>Company</TableHead>
-                  <TableHead className="text-right">Jobs</TableHead>
+                  <TableHead className="w-32 text-right">Jobs</TableHead>
+                  <TableHead className="w-40 text-right">
+                    Last Updated
+                  </TableHead>
                   {user && (
-                    <TableHead className="w-24 text-right">Actions</TableHead>
+                    <TableHead className="w-20 text-right">Actions</TableHead>
                   )}
                 </TableRow>
               </TableHeader>
@@ -216,7 +237,7 @@ export default function Home() {
                 {loading ? (
                   <TableRow>
                     <TableCell
-                      colSpan={user ? 4 : 3}
+                      colSpan={user ? 5 : 4}
                       className="text-center text-muted-foreground"
                     >
                       Loading...
@@ -225,7 +246,7 @@ export default function Home() {
                 ) : sortedCompanies.length === 0 ? (
                   <TableRow>
                     <TableCell
-                      colSpan={user ? 4 : 3}
+                      colSpan={user ? 5 : 4}
                       className="text-center text-muted-foreground"
                     >
                       {searchQuery ? "No companies found" : "No companies yet"}
@@ -259,23 +280,29 @@ export default function Home() {
                                 Your listing
                               </span>
                             )}
-                            <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">
-                              Auto-updated
-                            </span>
                           </div>
                         </TableCell>
 
-                        <TableCell className="text-right font-medium">
+                        <TableCell className="text-right font-medium tabular-nums">
                           {company.job_count > 0
                             ? company.job_count
-                            : "Fetching..."}
+                            : "Pending"}
+                        </TableCell>
+
+                        <TableCell className="text-right text-sm text-muted-foreground whitespace-nowrap">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <RefreshCw className="h-3 w-3" />
+                            <span>
+                              {formatLastUpdated(company.last_updated)}
+                            </span>
+                          </div>
                         </TableCell>
 
                         {user && (
                           <TableCell className="text-right">
                             {isOwnCompany && (
                               <div
-                                className="flex justify-end gap-1"
+                                className="flex justify-end"
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 <Button

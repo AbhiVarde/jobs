@@ -17,7 +17,9 @@ import {
   databases,
   DATABASE_ID,
   COMPANIES_COLLECTION_ID,
+  COMPANIES_FUNCTION_ID,
   ID,
+  functions,
 } from "@/lib/appwrite";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
@@ -34,62 +36,84 @@ export default function SubmitCompanyDialog({ onCompanyAdded }) {
     setLoading(true);
 
     try {
-      toast.loading("Fetching job listings from careers page...", {
-        id: "fetch-jobs",
-      });
-
-      const fetchResponse = await fetch("/api/fetch-jobs", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          careersUrl: careersUrl,
-        }),
-      });
-
-      const fetchResult = await fetchResponse.json();
-
-      if (!fetchResponse.ok) {
-        console.warn("Failed to fetch job count:", fetchResult);
-        toast.warning(
-          "Could not fetch job count automatically. Setting to 0.",
-          {
-            id: "fetch-jobs",
-          },
-        );
-      } else {
-        toast.success(
-          `Found ${fetchResult.job_count} job${fetchResult.job_count !== 1 ? "s" : ""} (${fetchResult.confidence} confidence)`,
-          {
-            id: "fetch-jobs",
-          },
-        );
-      }
-
-      const jobCount = fetchResult.job_count || 0;
-
-      await databases.createDocument(
+      const newCompany = await databases.createDocument(
         DATABASE_ID,
         COMPANIES_COLLECTION_ID,
         ID.unique(),
         {
           company_name: companyName,
           careers_url: careersUrl,
-          job_count: jobCount,
+          job_count: 0,
           user_id: user.$id,
         },
       );
 
-      toast.success(
-        `Company submitted successfully with ${jobCount} job${jobCount !== 1 ? "s" : ""}!`,
-      );
+      toast.success("Company submitted! Fetching jobs now...");
+
+      try {
+        const execution = await functions.createExecution(
+          COMPANIES_FUNCTION_ID,
+          JSON.stringify({
+            company_id: newCompany.$id,
+            company_name: companyName,
+            careers_url: careersUrl,
+          }),
+          false,
+        );
+
+        const executionId = execution.$id;
+
+        let attempts = 0;
+        const maxAttempts = 30;
+
+        const checkExecution = async () => {
+          try {
+            const result = await functions.getExecution(
+              COMPANIES_FUNCTION_ID,
+              executionId,
+            );
+
+            if (result.status === "completed") {
+              toast.success("Jobs fetched successfully!");
+              if (onCompanyAdded) onCompanyAdded();
+              return true;
+            } else if (result.status === "failed") {
+              toast.error(
+                "Failed to fetch jobs. They will be updated in the next scheduled run.",
+              );
+              if (onCompanyAdded) onCompanyAdded();
+              return true;
+            } else if (attempts >= maxAttempts) {
+              toast.info(
+                "Job fetching is taking longer than expected. Check back soon!",
+              );
+              if (onCompanyAdded) onCompanyAdded();
+              return true;
+            }
+
+            attempts++;
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+            return await checkExecution();
+          } catch (error) {
+            console.error("Error checking execution:", error);
+            toast.info("Jobs will be fetched in the background.");
+            if (onCompanyAdded) onCompanyAdded();
+            return true;
+          }
+        };
+
+        await checkExecution();
+      } catch (funcError) {
+        console.error("Function execution error:", funcError);
+        toast.info(
+          "Company added! Jobs will be fetched in the next scheduled update.",
+        );
+        if (onCompanyAdded) onCompanyAdded();
+      }
 
       setCompanyName("");
       setCareersUrl("");
       setOpen(false);
-
-      if (onCompanyAdded) onCompanyAdded();
     } catch (error) {
       console.error("Error:", error);
       toast.error("Failed to submit company");
@@ -98,20 +122,20 @@ export default function SubmitCompanyDialog({ onCompanyAdded }) {
     }
   };
 
-  const handleTriggerClick = (e) => {
-    if (!user) {
-      e.preventDefault();
+  const handleOpenChange = (isOpen) => {
+    if (isOpen && !user) {
       toast.error("Please login with GitHub first");
       setTimeout(() => loginWithGithub(), 500);
+      return;
     }
+    setOpen(isOpen);
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <Button onClick={handleTriggerClick}>
+        <Button size="icon" variant="outline">
           <Plus className="h-4 w-4" />
-          Add Your Company
         </Button>
       </DialogTrigger>
 
@@ -119,7 +143,7 @@ export default function SubmitCompanyDialog({ onCompanyAdded }) {
         <DialogHeader>
           <DialogTitle>Submit Your Company</DialogTitle>
           <DialogDescription>
-            We'll automatically fetch jobs from your careers page
+            We'll fetch jobs immediately and auto-update every 12 hours
           </DialogDescription>
         </DialogHeader>
 
@@ -146,7 +170,7 @@ export default function SubmitCompanyDialog({ onCompanyAdded }) {
               required
             />
             <p className="text-xs text-muted-foreground">
-              We'll automatically count the jobs from this page
+              Jobs will be fetched now and auto-updated every 12 hours
             </p>
           </div>
 
@@ -161,7 +185,7 @@ export default function SubmitCompanyDialog({ onCompanyAdded }) {
             </Button>
             <Button type="submit" disabled={loading}>
               {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-              {loading ? "Fetching Jobs..." : "Submit"}
+              {loading ? "Processing..." : "Submit"}
             </Button>
           </div>
         </form>
