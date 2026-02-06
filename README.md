@@ -1,7 +1,8 @@
-<div align="center">
-  <img src="public/favicon.ico" alt="Jobs Logo" width="80" height="80" />
+<div align="left">
+  <img src="https://github.com/user-attachments/assets/bf505bae-87f8-4b23-aa98-21447edab575" alt="Jobs Logo" width="80" height="80" />
   
   <h1>Jobs - AI-Powered Job Matching Platform</h1>
+
   
   <p>
     Semantic job matching powered by AI. Upload your resume, find your perfect opportunity.
