@@ -11,21 +11,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  Search,
-  Pencil,
-  Trash2,
-  ChevronRight,
-  Heart,
-  Coffee,
-} from "lucide-react";
-import AddJobDialog from "@/components/dialogs/AddJobDialog";
+import { Search, Heart, Coffee, ChevronRight, Trash2 } from "lucide-react";
+import SubmitCompanyDialog from "@/components/dialogs/SubmitCompanyDialog";
 import {
   databases,
-  storage,
   DATABASE_ID,
-  JOBS_COLLECTION_ID,
-  BUCKET_ID,
+  COMPANIES_COLLECTION_ID,
+  Query,
 } from "@/lib/appwrite";
 import ResumeUpload from "@/components/ResumeUpload";
 import { useAuth } from "@/lib/AuthContext";
@@ -44,64 +36,57 @@ import {
 
 export default function Home() {
   const { user } = useAuth();
-  const [jobs, setJobs] = useState([]);
+  const [companies, setCompanies] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [jobToDelete, setJobToDelete] = useState(null);
+  const [companyToDelete, setCompanyToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
-  const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const [jobToEdit, setJobToEdit] = useState(null);
 
-  const fetchJobs = async () => {
+  const fetchCompanies = async () => {
     try {
       const response = await databases.listDocuments(
         DATABASE_ID,
-        JOBS_COLLECTION_ID,
+        COMPANIES_COLLECTION_ID,
+        [Query.orderDesc("$createdAt")],
       );
-      setJobs(response.documents);
+      setCompanies(response.documents);
     } catch (error) {
-      console.error("Error fetching jobs:", error);
+      console.error("Error fetching companies:", error);
+      setCompanies([]);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchJobs();
+    fetchCompanies();
   }, []);
 
-  const handleEditClick = (job, e) => {
+  const handleDeleteClick = (company, e) => {
     e.stopPropagation();
-    setJobToEdit(job);
-    setEditDialogOpen(true);
-  };
-
-  const handleDeleteClick = (job, e) => {
-    e.stopPropagation();
-    setJobToDelete(job);
+    setCompanyToDelete(company);
     setDeleteDialogOpen(true);
   };
 
   const handleDeleteConfirm = async () => {
-    if (!jobToDelete) return;
+    if (!companyToDelete) return;
 
     setDeleting(true);
     try {
-      await storage.deleteFile(BUCKET_ID, jobToDelete.file_id);
       await databases.deleteDocument(
         DATABASE_ID,
-        JOBS_COLLECTION_ID,
-        jobToDelete.$id,
+        COMPANIES_COLLECTION_ID,
+        companyToDelete.$id,
       );
 
-      toast.success("Job listing deleted successfully");
+      toast.success("Company deleted successfully");
       setDeleteDialogOpen(false);
-      setJobToDelete(null);
-      fetchJobs();
+      setCompanyToDelete(null);
+      fetchCompanies();
     } catch (error) {
-      console.error("Error deleting job:", error);
-      toast.error("Failed to delete job listing");
+      console.error("Error deleting company:", error);
+      toast.error("Failed to delete company");
     } finally {
       setDeleting(false);
     }
@@ -109,15 +94,15 @@ export default function Home() {
 
   const handleEditComplete = () => {
     setEditDialogOpen(false);
-    setJobToEdit(null);
-    fetchJobs();
+    setCompanyToEdit(null);
+    fetchCompanies();
   };
 
-  const filteredJobs = jobs.filter((job) =>
-    job.company_name.toLowerCase().includes(searchQuery.toLowerCase()),
+  const filteredCompanies = companies.filter((company) =>
+    company.company_name.toLowerCase().includes(searchQuery.toLowerCase()),
   );
 
-  const sortedJobs = [...filteredJobs].sort((a, b) => {
+  const sortedCompanies = [...filteredCompanies].sort((a, b) => {
     if (user) {
       if (a.user_id === user.$id && b.user_id !== user.$id) return -1;
       if (a.user_id !== user.$id && b.user_id === user.$id) return 1;
@@ -125,7 +110,8 @@ export default function Home() {
     return 0;
   });
 
-  const userHasListing = user && jobs.some((job) => job.user_id === user.$id);
+  const userHasCompany =
+    user && companies.some((company) => company.user_id === user.$id);
 
   return (
     <>
@@ -160,10 +146,9 @@ export default function Home() {
 
         <div className="flex h-full flex-col justify-center gap-3">
           <p className="text-sm sm:text-base font-medium text-balance text-muted-foreground text-center lg:text-left">
-            An AI-powered job board with dual search capabilities where
-            companies post openings via jobs.md, job seekers upload resumes, and
-            AI matches the best opportunities across curated listings and the
-            web using Exa’s semantic search.
+            Submit your careers page URL and we'll automatically fetch and
+            update your jobs daily. Job seekers upload resumes and AI matches
+            the best opportunities across the web.
           </p>
 
           <div className="flex items-center justify-center gap-4 text-sm text-muted-foreground lg:justify-start">
@@ -210,7 +195,9 @@ export default function Home() {
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
             </div>
-            {!userHasListing && <AddJobDialog onJobAdded={fetchJobs} />}
+            {!userHasCompany && (
+              <SubmitCompanyDialog onCompanyAdded={fetchCompanies} />
+            )}
           </div>
 
           <div className="rounded-md border">
@@ -235,29 +222,27 @@ export default function Home() {
                       Loading...
                     </TableCell>
                   </TableRow>
-                ) : sortedJobs.length === 0 ? (
+                ) : sortedCompanies.length === 0 ? (
                   <TableRow>
                     <TableCell
                       colSpan={user ? 4 : 3}
                       className="text-center text-muted-foreground"
                     >
-                      {searchQuery
-                        ? "No companies found"
-                        : "No jobs posted yet"}
+                      {searchQuery ? "No companies found" : "No companies yet"}
                     </TableCell>
                   </TableRow>
                 ) : (
-                  sortedJobs.map((job, index) => {
-                    const isOwnJob = user && job.user_id === user.$id;
+                  sortedCompanies.map((company, index) => {
+                    const isOwnCompany = user && company.user_id === user.$id;
 
                     return (
                       <TableRow
-                        key={job.$id}
+                        key={company.$id}
                         className={`cursor-pointer hover:bg-muted/50 ${
-                          isOwnJob ? "bg-primary/5" : ""
+                          isOwnCompany ? "bg-primary/5" : ""
                         }`}
                         onClick={() =>
-                          window.open(job.company_website, "_blank")
+                          window.open(company.careers_url, "_blank")
                         }
                       >
                         <TableCell className="font-medium">
@@ -267,29 +252,28 @@ export default function Home() {
                         <TableCell>
                           <div className="flex items-center gap-2">
                             <span className="font-medium">
-                              {job.company_name}
+                              {company.company_name}
                             </span>
-                            {isOwnJob && (
+                            {isOwnCompany && (
                               <span className="text-xs bg-primary/10 text-primary px-2 py-0.5 rounded-full">
                                 Your listing
                               </span>
                             )}
-                            <span className="text-muted-foreground">
-                              {job.company_name
-                                .toLowerCase()
-                                .replace(/\s+/g, "-")}
-                              /jobs
+                            <span className="text-xs bg-muted text-muted-foreground px-2 py-0.5 rounded-full">
+                              Auto-updated
                             </span>
                           </div>
                         </TableCell>
 
                         <TableCell className="text-right font-medium">
-                          {job.job_count}
+                          {company.job_count > 0
+                            ? company.job_count
+                            : "Fetching..."}
                         </TableCell>
 
                         {user && (
                           <TableCell className="text-right">
-                            {isOwnJob && (
+                            {isOwnCompany && (
                               <div
                                 className="flex justify-end gap-1"
                                 onClick={(e) => e.stopPropagation()}
@@ -298,15 +282,7 @@ export default function Home() {
                                   variant="ghost"
                                   size="icon"
                                   className="h-8 w-8"
-                                  onClick={(e) => handleEditClick(job, e)}
-                                >
-                                  <Pencil className="h-4 w-4" />
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-8 w-8"
-                                  onClick={(e) => handleDeleteClick(job, e)}
+                                  onClick={(e) => handleDeleteClick(company, e)}
                                 >
                                   <Trash2 className="h-4 w-4 text-destructive" />
                                 </Button>
@@ -324,26 +300,19 @@ export default function Home() {
         </TabsContent>
 
         <TabsContent value="seekers" className="space-y-6">
-          <ResumeUpload jobs={jobs} />
+          <ResumeUpload companies={companies} />
         </TabsContent>
       </Tabs>
-
-      {editDialogOpen && jobToEdit && (
-        <AddJobDialog
-          onJobAdded={handleEditComplete}
-          editJob={jobToEdit}
-          open={editDialogOpen}
-          onOpenChange={setEditDialogOpen}
-        />
-      )}
 
       <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Job Listing</AlertDialogTitle>
+            <AlertDialogTitle>Delete Company</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to delete the job listing for{" "}
-              <span className="font-semibold">{jobToDelete?.company_name}</span>
+              Are you sure you want to delete{" "}
+              <span className="font-semibold">
+                {companyToDelete?.company_name}
+              </span>
               ? This action cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>

@@ -18,7 +18,7 @@ import {
   storage,
   databases,
   DATABASE_ID,
-  JOBS_COLLECTION_ID,
+  COMPANIES_COLLECTION_ID,
   RESUMES_COLLECTION_ID,
   BUCKET_ID,
   ID,
@@ -118,10 +118,11 @@ function AILinearLoader({ steps, active, onDone }) {
   );
 }
 
-export default function ResumeUpload({ jobs = [] }) {
+export default function ResumeUpload({ companies = [] }) {
   const { user } = useAuth();
   const [loading, setLoading] = useState(false);
-  const [hasDatabaseJobs, setHasDatabaseJobs] = useState(true);
+  const [totalJobCount, setTotalJobCount] = useState(0);
+  const [hasDatabaseJobs, setHasDatabaseJobs] = useState(false);
   const [databaseFile, setDatabaseFile] = useState();
   const [webFile, setWebFile] = useState();
   const [analyzing, setAnalyzing] = useState(false);
@@ -137,8 +138,8 @@ export default function ResumeUpload({ jobs = [] }) {
   const [databaseShowingCount, setDatabaseShowingCount] = useState(3);
   const [webShowingCount, setWebShowingCount] = useState(3);
   const [expandLoading, setExpandLoading] = useState(false);
-  const [activeSearchMode, setActiveSearchMode] = useState("database");
-  const [activeTab, setActiveTab] = useState("database");
+  const [activeSearchMode, setActiveSearchMode] = useState("web");
+  const [activeTab, setActiveTab] = useState("web");
   const [cachedWebJobs, setCachedWebJobs] = useState(null);
   const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
@@ -146,9 +147,10 @@ export default function ResumeUpload({ jobs = [] }) {
     "Initializing AI analysis...",
     "Extracting resume content...",
     "Identifying skills and experience...",
-    "Searching job database...",
+    "Fetching jobs from database companies...",
+    "Extracting job requirements from careers pages...",
     "Computing match scores...",
-    "Ranking opportunities...",
+    "Ranking best opportunities...",
     "✓ Analysis complete!",
   ];
 
@@ -168,16 +170,24 @@ export default function ResumeUpload({ jobs = [] }) {
       try {
         const response = await databases.listDocuments(
           DATABASE_ID,
-          JOBS_COLLECTION_ID,
+          COMPANIES_COLLECTION_ID,
         );
-        const hasJobs = response.documents.length > 0;
-        setHasDatabaseJobs(hasJobs);
 
-        if (!hasJobs && activeTab === "database") {
+        const total = response.documents.reduce(
+          (sum, company) => sum + (company.job_count || 0),
+          0,
+        );
+
+        setTotalJobCount(total);
+        const hasEnoughJobs = total >= 10;
+        setHasDatabaseJobs(hasEnoughJobs);
+
+        if (!hasEnoughJobs && activeTab === "database") {
           setActiveTab("web");
         }
       } catch (error) {
         console.error("Error checking database jobs:", error);
+        setTotalJobCount(0);
         setHasDatabaseJobs(false);
         if (activeTab === "database") {
           setActiveTab("web");
@@ -186,7 +196,7 @@ export default function ResumeUpload({ jobs = [] }) {
     };
 
     checkDatabaseJobs();
-  }, [jobs, activeTab]);
+  }, [companies, activeTab]);
 
   useEffect(() => {
     const checkTodayMatch = async () => {
@@ -378,7 +388,8 @@ export default function ResumeUpload({ jobs = [] }) {
       }
 
       if (!response.ok) {
-        throw new Error("Failed to analyze resume");
+        const errorData = await response.json();
+        throw new Error(errorData.error || "Failed to analyze resume");
       }
 
       const reader = response.body?.getReader();
@@ -408,6 +419,7 @@ export default function ResumeUpload({ jobs = [] }) {
             }
 
             setAnalyzing(false);
+            setShowLoader(false);
             break;
           }
           const chunk = decoder.decode(value, { stream: true });
@@ -423,7 +435,7 @@ export default function ResumeUpload({ jobs = [] }) {
       }
     } catch (error) {
       console.error("Error:", error);
-      toast.error("Failed to analyze resume");
+      toast.error(error.message || "Failed to analyze resume");
       setAnalyzing(false);
       setLoading(false);
       setShowLoader(false);
@@ -507,7 +519,7 @@ export default function ResumeUpload({ jobs = [] }) {
   };
 
   const renderJobTable = (results, showingCount, mode) => {
-    if (results.length === 0) {
+    if (results.length === 0 && !analyzing) {
       return (
         <div className="rounded-md border bg-card/40 px-4 py-3 sm:px-5 sm:py-4 text-center">
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
@@ -516,6 +528,10 @@ export default function ResumeUpload({ jobs = [] }) {
           </p>
         </div>
       );
+    }
+
+    if (results.length === 0) {
+      return null;
     }
 
     return (
@@ -617,7 +633,8 @@ export default function ResumeUpload({ jobs = [] }) {
             {!hasDatabaseJobs && (
               <div className="rounded-md border bg-destructive/10 px-4 py-3 mb-4">
                 <p className="text-sm text-destructive font-medium">
-                  No jobs available in database. Please use Web Search instead.
+                  Database search requires at least 10 total jobs. Currently:{" "}
+                  {totalJobCount} jobs. Please use Web Search instead.
                 </p>
               </div>
             )}
@@ -628,7 +645,8 @@ export default function ResumeUpload({ jobs = [] }) {
                 Database Search
               </h4>
               <p className="text-xs text-muted-foreground mt-1">
-                Search jobs posted by companies on our platform
+                Search {totalJobCount} jobs from {companies.length} companies on
+                our platform
               </p>
             </div>
 
@@ -659,11 +677,15 @@ export default function ResumeUpload({ jobs = [] }) {
                     }
                     className="sm:w-auto w-full"
                   >
-                    {loading ||
-                    (analyzing && activeSearchMode === "database") ? (
+                    {loading && activeSearchMode === "database" ? (
                       <>
                         <Loader2 className="h-4 w-4 animate-spin" />
-                        {loading ? "Uploading..." : "Analyzing..."}
+                        Uploading...
+                      </>
+                    ) : analyzing && activeSearchMode === "database" ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Analyzing...
                       </>
                     ) : (
                       "Search"
@@ -758,10 +780,15 @@ export default function ResumeUpload({ jobs = [] }) {
                     disabled={loading || !webFile || analyzing}
                     className="sm:w-auto w-full"
                   >
-                    {loading || (analyzing && activeSearchMode === "web") ? (
+                    {loading && activeSearchMode === "web" ? (
                       <>
                         <Loader2 className="h-4 w-4 animate-spin" />
-                        {loading ? "Uploading..." : "Searching..."}
+                        Uploading...
+                      </>
+                    ) : analyzing && activeSearchMode === "web" ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Searching...
                       </>
                     ) : (
                       "Search"

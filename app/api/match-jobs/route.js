@@ -5,7 +5,7 @@ import {
   databases,
   storage,
   DATABASE_ID,
-  JOBS_COLLECTION_ID,
+  COMPANIES_COLLECTION_ID,
   BUCKET_ID,
 } from "@/lib/appwrite";
 import PDFParser from "pdf2json";
@@ -90,6 +90,87 @@ Respond ONLY in this JSON format:
   }
 }
 
+async function fetchDatabaseJobs() {
+  try {
+    const companiesResponse = await databases.listDocuments(
+      DATABASE_ID,
+      COMPANIES_COLLECTION_ID,
+    );
+
+    if (companiesResponse.documents.length === 0) {
+      return [];
+    }
+
+    console.log(
+      `Found ${companiesResponse.documents.length} companies in database`,
+    );
+
+    // Fetch job content from each company's careers page using Exa
+    const jobPromises = companiesResponse.documents.map(async (company) => {
+      try {
+        console.log(
+          `Fetching job listings from ${company.company_name} at ${company.careers_url}...`,
+        );
+
+        const exaResult = await exa.getContents([company.careers_url], {
+          text: { maxCharacters: 15000 },
+        });
+
+        const pageContent =
+          exaResult.results && exaResult.results.length > 0
+            ? exaResult.results[0].text || ""
+            : "";
+
+        if (pageContent && pageContent.trim().length > 500) {
+          console.log(
+            `Successfully fetched content from ${company.company_name} (${pageContent.length} chars)`,
+          );
+
+          return {
+            company_name: company.company_name,
+            company_website: company.careers_url,
+            content: pageContent,
+            job_count: company.job_count || 1,
+            source: "database",
+          };
+        }
+
+        console.log(
+          `Limited content from ${company.company_name}, using basic info`,
+        );
+        return {
+          company_name: company.company_name,
+          company_website: company.careers_url,
+          content: `${company.company_name} is hiring for ${company.job_count || "multiple"} positions. Visit their careers page to explore opportunities in various departments including engineering, product, design, sales, and operations.`,
+          job_count: company.job_count || 1,
+          source: "database",
+        };
+      } catch (error) {
+        console.error(
+          `Error fetching jobs for ${company.company_name}:`,
+          error,
+        );
+        return {
+          company_name: company.company_name,
+          company_website: company.careers_url,
+          content: `${company.company_name} has ${company.job_count || "multiple"} open positions. Check their careers page for details.`,
+          job_count: company.job_count || 1,
+          source: "database",
+        };
+      }
+    });
+
+    const jobs = await Promise.all(jobPromises);
+    console.log(
+      `Successfully fetched ${jobs.length} company listings from database`,
+    );
+    return jobs.filter((job) => job.content && job.content.length > 50);
+  } catch (error) {
+    console.error("Error in fetchDatabaseJobs:", error);
+    return [];
+  }
+}
+
 async function searchWebJobs(resumeData) {
   try {
     const { skills, role, industry } = resumeData;
@@ -140,9 +221,7 @@ async function searchWebJobs(resumeData) {
           url.includes("job-openings") ||
           url.includes("opportunities") ||
           url.includes("join-us") ||
-          url.includes("work-with-us") ||
-          url.includes("twitter.com/") ||
-          url.includes("x.com/");
+          url.includes("work-with-us");
 
         const hasJobKeywords =
           title.includes("job") ||
@@ -193,33 +272,6 @@ function extractCompanyName(title, url) {
   }
 }
 
-async function fetchDatabaseJobs() {
-  const jobsResponse = await databases.listDocuments(
-    DATABASE_ID,
-    JOBS_COLLECTION_ID,
-  );
-
-  const jobsWithContent = await Promise.all(
-    jobsResponse.documents.map(async (job) => {
-      try {
-        const jobFileUrl = storage.getFileView(BUCKET_ID, job.file_id);
-        const jobResponse = await fetch(jobFileUrl);
-        const jobText = await jobResponse.text();
-        return {
-          company_name: job.company_name,
-          company_website: job.company_website,
-          content: jobText,
-          source: "database",
-        };
-      } catch (error) {
-        return null;
-      }
-    }),
-  );
-
-  return jobsWithContent.filter((job) => job !== null);
-}
-
 export async function POST(req) {
   try {
     const {
@@ -238,6 +290,7 @@ export async function POST(req) {
 
     const requestedMatches = Math.min(Math.max(matchCount, 3), 10);
 
+    // Extract resume text
     const fileUrl = storage.getFileView(BUCKET_ID, fileId);
     const fileResponse = await fetch(fileUrl);
     const arrayBuffer = await fileResponse.arrayBuffer();
@@ -251,30 +304,43 @@ export async function POST(req) {
       );
     }
 
+    // Extract skills and experience from resume
     const resumeData = await extractSkillsAndExperienceFromResume(resumeText);
 
     let validJobs = [];
 
     if (searchMode === "database") {
+      console.log("Fetching jobs from database companies...");
       validJobs = await fetchDatabaseJobs();
+      console.log(
+        `Got ${validJobs.length} companies with job listings from database`,
+      );
+
+      if (validJobs.length === 0) {
+        return NextResponse.json(
+          {
+            error:
+              "No job listings available in database. Please try again later.",
+          },
+          { status: 404 },
+        );
+      }
     } else if (searchMode === "web") {
       if (cachedWebJobs && cachedWebJobs.length > 0) {
         validJobs = cachedWebJobs;
       } else {
         validJobs = await searchWebJobs(resumeData);
       }
-    }
 
-    if (validJobs.length === 0) {
-      return NextResponse.json(
-        {
-          error:
-            searchMode === "web"
-              ? "No job listings found on the web. Please try database search."
-              : "No job listings available in database.",
-        },
-        { status: 404 },
-      );
+      if (validJobs.length === 0) {
+        return NextResponse.json(
+          {
+            error:
+              "No job listings found on the web. Please try database search.",
+          },
+          { status: 404 },
+        );
+      }
     }
 
     const sourceLabel = searchMode === "database" ? "our database" : "the web";
@@ -287,7 +353,7 @@ export async function POST(req) {
       ? `Experience: ${resumeData.experience}\n`
       : "";
 
-    const prompt = `You are an expert job matching AI. Analyze the resume and rank jobs based on EXACT skill matches, experience level, and job requirements fit.
+    const prompt = `You are an expert job matching AI. Analyze the resume and match it with available job opportunities from companies in ${sourceLabel}.
 
 RESUME SUMMARY:
 ${skillsInfo}${roleInfo}${experienceInfo}
@@ -295,52 +361,62 @@ ${skillsInfo}${roleInfo}${experienceInfo}
 FULL RESUME:
 ${resumeText}
 
-AVAILABLE JOBS (${validJobs.length} total):
+AVAILABLE COMPANIES AND JOBS (${validJobs.length} total from ${sourceLabel}):
 ${validJobs
   .map(
     (job, idx) => `
-JOB ${idx + 1}:
-Company: ${job.company_name}
-Website: ${job.company_website}
-Description: ${job.content}
+COMPANY ${idx + 1}:
+Name: ${job.company_name}
+Careers URL: ${job.company_website}
+${job.job_count ? `Total Open Positions: ${job.job_count}` : ""}
+Job Listings & Details:
+${job.content}
 ---
 `,
   )
   .join("\n")}
 
-RANKING CRITERIA (in order of importance):
-1. Required Skills Match (40%): Count how many of the candidate's skills directly match job requirements
-2. Experience Level Match (30%): Does years of experience align with job seniority level?
-3. Role Relevance (20%): Is the job title/role related to candidate's background?
-4. Industry Fit (10%): Does the industry match candidate's experience?
+MATCHING CRITERIA:
+1. Skills Match (40%): How many candidate skills match job requirements
+2. Experience Level (30%): Does experience align with role seniority
+3. Role Relevance (20%): Is the role related to candidate background  
+4. Industry Fit (10%): Does industry match candidate experience
 
-Calculate match scores carefully:
-- 90-100%: Perfect match (most/all required skills + experience level fits exactly)
-- 75-89%: Strong match (majority of skills + experience close)
+SCORING GUIDE:
+- 90-100%: Perfect match (most/all skills + perfect experience fit)
+- 75-89%: Strong match (majority of skills + close experience level)
 - 60-74%: Good match (several key skills + some experience overlap)
-- Below 60%: Poor match (few skills or major experience mismatch)
+- Below 60%: Weak match
 
-Provide ONLY the top ${requestedMatches} jobs with scores 60% or above in this EXACT format:
+INSTRUCTIONS:
+1. Analyze each company's job listings and extract specific open roles
+2. Match the candidate's skills and experience to those specific roles
+3. Score each role match using the criteria above
+4. Return the top ${requestedMatches} best-matching roles with scores 60%+
+
+OUTPUT FORMAT (provide EXACTLY ${requestedMatches} jobs):
 
 ${Array.from({ length: requestedMatches }, (_, i) => {
-  return `${i + 1}. [Company Name] - [Job Title]
+  return `${i + 1}. [Company Name] - [Specific Job Title/Role]
 Score: [X]%
-Why: [One sentence explaining the skill/experience match, max 12 words]
-Website: [Company website URL]`;
+Why: [List 2-3 matching skills or relevant experience points, max 15 words]
+Website: [Careers URL]`;
 }).join("\n\n")}
 
-RULES:
-- Be strict with scoring - only give 85%+ for near-perfect matches
-- "Why" must mention specific matching skills or experience level
-- Keep "Why" under 12 words
-- Only include jobs scoring 60% or higher
-- If no jobs score 60%+, respond with: "No matching jobs found with sufficient skill overlap"`;
+IMPORTANT RULES:
+- Extract SPECIFIC job titles from the company listings (e.g., "Senior Software Engineer", "Product Manager", "Data Analyst")
+- Be strict with scoring - only include roles scoring 60% or higher
+- In "Why" field, mention specific matching skills from the resume
+- Keep "Why" explanations under 15 words
+- Use the exact careers URL provided for each company
+- If fewer than ${requestedMatches} jobs score 60%+, only return the ones that do
+- Focus on roles where the candidate's skills genuinely match the requirements`;
 
     const result = streamText({
       model: groq("llama-3.3-70b-versatile"),
       prompt: prompt,
-      temperature: 0.5,
-      maxTokens: requestedMatches === 3 ? 1200 : 2500,
+      temperature: 0.4,
+      maxTokens: requestedMatches === 3 ? 2000 : 4000,
     });
 
     const headers = new Headers();
@@ -353,9 +429,9 @@ RULES:
 
     return result.toTextStreamResponse({ headers });
   } catch (error) {
-    console.error("Error:", error);
+    console.error("Error in match-jobs:", error);
     return NextResponse.json(
-      { error: "Failed to match jobs" },
+      { error: "Failed to match jobs. Please try again." },
       { status: 500 },
     );
   }
