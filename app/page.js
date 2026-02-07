@@ -287,9 +287,7 @@ export default function Home() {
                         </TableCell>
 
                         <TableCell className="text-center font-medium tabular-nums">
-                          {company.job_count > 0
-                            ? company.job_count
-                            : "Pending"}
+                          {company.job_count > 0 ? company.job_count : "N/A"}
                         </TableCell>
 
                         <TableCell className="text-sm text-muted-foreground whitespace-nowrap">
