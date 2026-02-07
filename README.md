@@ -3,7 +3,6 @@
   
   <h1>Jobs - AI-Powered Job Matching Platform</h1>
 
-  
   <p>
     Semantic job matching powered by AI. Upload your resume, find your perfect opportunity.
   </p>
@@ -11,7 +10,7 @@
 
 ## Overview
 
-**Jobs** is an AI-powered job matching platform with dual search capabilities. Companies post their openings, job seekers upload resumes, and intelligent AI finds the perfect matches—either from our curated database or across the entire web using Exa's semantic search.
+**Jobs** is an AI-powered job matching platform with dual search capabilities. Companies submit their careers page URL for automatic job extraction, job seekers upload resumes, and intelligent AI finds the perfect matches—either from our curated database or across the entire web using Exa's semantic search.
 
 **Live Demo:** [jobs.abhivarde.in](https://jobs.abhivarde.in)
 
@@ -34,7 +33,8 @@ Traditional job boards require endless scrolling and manual filtering. Jobs solv
 | **Smart PDF Parsing**      | Extracts text from any resume format automatically                                |
 | **Multi-Industry Support** | Works for all professions and industries                                          |
 | **GitHub Authentication**  | Secure login via Appwrite OAuth                                                   |
-| **Company Management**     | Companies can post, edit, and delete their listings                               |
+| **Auto Job Updates**       | Companies submit URL once, jobs auto-refresh every 12 hours                       |
+| **Zero Maintenance**       | AI-powered extraction, no manual file uploads needed                              |
 
 ## Tech Stack
 
@@ -43,7 +43,9 @@ Traditional job boards require endless scrolling and manual filtering. Jobs solv
 | **Framework**      | [Next.js 15](https://nextjs.org)                   |
 | **AI Model**       | [Groq (Llama 3.3 70B)](https://groq.com)           |
 | **Web Search**     | [Exa AI](https://exa.ai)                           |
+| **Web Scraping**   | [Exa AI](https://exa.ai)                           |
 | **Backend**        | [Appwrite](https://appwrite.io)                    |
+| **Automation**     | Appwrite Functions (cron)                          |
 | **Database**       | Appwrite Database                                  |
 | **Storage**        | Appwrite Storage                                   |
 | **Authentication** | Appwrite OAuth (GitHub)                            |
@@ -54,142 +56,92 @@ Traditional job boards require endless scrolling and manual filtering. Jobs solv
 
 ## How It Works
 
-### Flow 1: Company - Post Job Listing
+### For Companies
 
 ```
 Login with GitHub
-         ↓
-Click "Add Job Listing"
-         ↓
-Enter company details:
-  • Company name
-  • Company website
-  • Number of openings
-  • Upload job description (md file)
-         ↓
-Job posted to database
-         ↓
-Visible to all job seekers
-         ↓
-Can edit or delete anytime
+    ↓
+Submit careers page URL
+    ↓
+Exa AI fetches page content
+    ↓
+Groq AI extracts job listings
+    ↓
+Jobs published to database
+    ↓
+Auto-refresh every 12 hours
 ```
 
 **Key Features:**
 
-- One listing per company (edit to update)
-- Your listing appears first in table
-- Simple text file upload for job descriptions
-- Instant visibility to job seekers
+- One-time URL submission
+- Automatic updates every 12 hours
+- AI handles all extraction
+- Zero manual maintenance
 
-### Flow 2: Job Seeker - Database Search
+### For Job Seekers - Database Search
 
 ```
 Login with GitHub
-         ↓
-Navigate to "Job Seekers" tab
-         ↓
-Select "Database Search"
-         ↓
+    ↓
 Upload resume (PDF)
-         ↓
-AI Analysis:
-  • Extracts skills and experience
-  • Identifies your role and industry
-  • Searches company database
-  • Computes match scores
-         ↓
-Get top 3-10 matching jobs
-         ↓
-Click company website to apply
-         ↓
-Can expand to see more results (up to 10)
+    ↓
+AI extracts skills & experience
+    ↓
+Searches company database
+    ↓
+Get top 3-10 matches with scores
+    ↓
+Click to apply
 ```
 
 **Key Features:**
 
-- Works for ANY profession (not just tech)
-- AI extracts your skills automatically
-- Limited to jobs posted on platform
+- Works for any profession
+- Curated job listings
 - One search per day
+- Smart match scoring
 
-### Flow 3: Job Seeker - Web Search
+### For Job Seekers - Web Search
 
 ```
 Login with GitHub
-         ↓
-Navigate to "Job Seekers" tab
-         ↓
-Select "Web Search (Exa AI)"
-         ↓
+    ↓
 Upload resume (PDF)
-         ↓
-AI Analysis:
-  • Extracts skills and experience
-  • Identifies your role and industry
-  • Searches entire web with Exa
-  • Filters job-related content
-  • Computes match scores
-         ↓
-Get top 3-10 matching jobs from web
-         ↓
-Click links to apply directly
-         ↓
-Can expand to see more results (up to 10)
+    ↓
+AI extracts skills & experience
+    ↓
+Exa searches entire web
+    ↓
+Get top 3-10 matches with scores
+    ↓
+Click to apply
 ```
 
 **Key Features:**
 
 - Access thousands of jobs online
-- AI-powered web search with Exa
-- Real-time job listings
+- Real-time listings
 - One search per day
-
-## Analysis Process
-
-### Resume Analysis (Both Modes)
-
-1. **PDF Upload**: Resume uploaded to Appwrite Storage
-2. **Text Extraction**: pdf2json extracts all text content
-3. **AI Skill Extraction**: Groq AI identifies:
-   - Top 5-7 key skills (technical and soft skills)
-   - Years of experience
-   - Current/most recent job title
-   - Industry/field
-4. **Smart Matching**: AI understands context beyond keywords
-
-### Database Search Mode
-
-1. Fetches all jobs from Appwrite database
-2. AI compares resume against each job
-3. Scores based on skills, experience, and role fit
-4. Returns top 3-10 matches with explanations
-
-### Web Search Mode
-
-1. Constructs intelligent search query from resume
-2. Exa AI searches the entire web
-3. Filters for job-related URLs and content
-4. AI ranks all findings
-5. Returns top 3-10 matches with explanations
+- AI-powered web search
 
 ## Usage Limits
 
 - **Database Search**: 1 per day per user
 - **Web Search**: 1 per day per user
-- **Company Listings**: 1 active listing per company (can edit)
+- **Company Listings**: 1 active listing per company (auto-updates)
 - **Resume Size**: Max 10MB
-- **Job Description**: Text files only
 
-## Features Comparison
+## Search Modes Comparison
 
-| Feature         | Database Search      | Web Search (Exa) |
-| --------------- | -------------------- | ---------------- |
-| **Job Source**  | Platform companies   | Entire internet  |
-| **Job Count**   | Limited to database  | Thousands online |
-| **Quality**     | Curated listings     | Variable quality |
-| **Freshness**   | Updated by companies | Real-time        |
-| **Daily Limit** | 1 search             | 1 search         |
-| **Results**     | 3-10 matches         | 3-10 matches     |
+| Feature         | Database Search    | Web Search (Exa) |
+| --------------- | ------------------ | ---------------- |
+| **Job Source**  | Platform companies | Entire internet  |
+| **Job Count**   | Curated listings   | Thousands online |
+| **Quality**     | Verified companies | Variable quality |
+| **Freshness**   | Auto-updated (12h) | Real-time        |
+| **Daily Limit** | 1 search           | 1 search         |
+| **Results**     | 3-10 matches       | 3-10 matches     |
 
 ## License
 

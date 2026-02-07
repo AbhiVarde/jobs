@@ -164,9 +164,11 @@ export default function Home() {
 
         <div className="flex h-full flex-col justify-center gap-3">
           <p className="text-sm sm:text-base font-medium text-balance text-muted-foreground text-center lg:text-left">
-            Submit your careers page URL and we'll automatically fetch and
-            update your jobs daily. Job seekers upload resumes and AI matches
-            the best opportunities across the web.
+            Jobs is an AI-powered job matching platform with dual search
+            capabilities. Companies submit their careers page URL for automatic
+            job extraction, job seekers upload resumes, and intelligent AI finds
+            the perfect matches either from our curated database or across the
+            entire web using Exa's semantic search.
           </p>
 
           <div className="flex items-center justify-center gap-4 text-sm text-muted-foreground lg:justify-start">
