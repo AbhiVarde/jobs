@@ -223,33 +223,32 @@ export default function Home() {
           <div className="rounded-md border">
             <Table>
               <TableHeader>
-                <TableRow>
-                  <TableHead className="w-16">#</TableHead>
+                <TableRow className="bg-muted/40">
+                  <TableHead className="w-16 text-center">#</TableHead>
                   <TableHead>Company</TableHead>
-                  <TableHead className="w-32 text-right">Jobs</TableHead>
-                  <TableHead className="w-40 text-right">
-                    Last Updated
-                  </TableHead>
+                  <TableHead className="w-32 text-center">Jobs</TableHead>
+                  <TableHead className="w-40">Last Updated</TableHead>
                   {user && (
                     <TableHead className="w-20 text-right">Actions</TableHead>
                   )}
                 </TableRow>
               </TableHeader>
+
               <TableBody>
                 {loading ? (
                   <TableRow>
                     <TableCell
                       colSpan={user ? 5 : 4}
-                      className="text-center text-muted-foreground"
+                      className="h-12 text-center text-muted-foreground"
                     >
-                      Loading...
+                      Loading companies…
                     </TableCell>
                   </TableRow>
                 ) : sortedCompanies.length === 0 ? (
                   <TableRow>
                     <TableCell
                       colSpan={user ? 5 : 4}
-                      className="text-center text-muted-foreground"
+                      className="h-12 text-center text-muted-foreground"
                     >
                       {searchQuery ? "No companies found" : "No companies yet"}
                     </TableCell>
@@ -261,14 +260,16 @@ export default function Home() {
                     return (
                       <TableRow
                         key={company.$id}
-                        className={`cursor-pointer hover:bg-muted/50 ${
-                          isOwnCompany ? "bg-primary/5" : ""
-                        }`}
                         onClick={() =>
                           window.open(company.careers_url, "_blank")
                         }
+                        className={`
+              cursor-pointer transition-colors
+              hover:bg-muted/50
+              ${isOwnCompany ? "bg-primary/5" : ""}
+            `}
                       >
-                        <TableCell className="font-medium">
+                        <TableCell className="text-center font-medium tabular-nums">
                           {index + 1}
                         </TableCell>
 
@@ -278,21 +279,21 @@ export default function Home() {
                               {company.company_name}
                             </span>
                             {isOwnCompany && (
-                              <span className="text-xs bg-primary/10 text-primary px-2 py-0.5 rounded-full">
+                              <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">
                                 Your listing
                               </span>
                             )}
                           </div>
                         </TableCell>
 
-                        <TableCell className="text-right font-medium tabular-nums">
+                        <TableCell className="text-center font-medium tabular-nums">
                           {company.job_count > 0
                             ? company.job_count
                             : "Pending"}
                         </TableCell>
 
-                        <TableCell className="text-right text-sm text-muted-foreground whitespace-nowrap">
-                          <div className="flex items-center justify-end gap-1.5">
+                        <TableCell className="text-sm text-muted-foreground whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
                             <RefreshCw className="h-3 w-3" />
                             <span>
                               {formatLastUpdated(company.last_updated)}
@@ -303,10 +304,7 @@ export default function Home() {
                         {user && (
                           <TableCell className="text-right">
                             {isOwnCompany && (
-                              <div
-                                className="flex justify-end"
-                                onClick={(e) => e.stopPropagation()}
-                              >
+                              <div onClick={(e) => e.stopPropagation()}>
                                 <Button
                                   variant="ghost"
                                   size="icon"
