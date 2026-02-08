@@ -35,6 +35,8 @@ export default function SubmitCompanyDialog({ onCompanyAdded }) {
     e.preventDefault();
     setLoading(true);
 
+    let tempCompanyId = null;
+
     try {
       const newCompany = await databases.createDocument(
         DATABASE_ID,
@@ -48,7 +50,8 @@ export default function SubmitCompanyDialog({ onCompanyAdded }) {
         },
       );
 
-      toast.success("Company submitted! Fetching jobs now...");
+      tempCompanyId = newCompany.$id;
+      toast.success("Analyzing careers page...");
 
       try {
         const execution = await functions.createExecution(
@@ -74,20 +77,71 @@ export default function SubmitCompanyDialog({ onCompanyAdded }) {
             );
 
             if (result.status === "completed") {
-              toast.success("Jobs fetched successfully!");
+              let jobCount = 0;
+              try {
+                const response = JSON.parse(result.responseBody);
+                jobCount = response.job_count || 0;
+              } catch (parseError) {
+                console.error("Error parsing response:", parseError);
+              }
+
+              if (jobCount === 0) {
+                await databases.deleteDocument(
+                  DATABASE_ID,
+                  COMPANIES_COLLECTION_ID,
+                  tempCompanyId,
+                );
+
+                toast.error(
+                  "We couldn't find any job postings at this URL. Please verify the careers page link or try a different URL.",
+                  { duration: 5000 },
+                );
+
+                setCompanyName("");
+                setCareersUrl("");
+                setOpen(false);
+                return true;
+              }
+
+              toast.success(
+                `Successfully added ${companyName} with ${jobCount} job${jobCount !== 1 ? "s" : ""}!`,
+              );
               if (onCompanyAdded) onCompanyAdded();
+              setCompanyName("");
+              setCareersUrl("");
+              setOpen(false);
               return true;
             } else if (result.status === "failed") {
-              toast.error(
-                "Failed to fetch jobs. They will be updated in the next scheduled run.",
+              await databases.deleteDocument(
+                DATABASE_ID,
+                COMPANIES_COLLECTION_ID,
+                tempCompanyId,
               );
-              if (onCompanyAdded) onCompanyAdded();
+
+              toast.error(
+                "Unable to process this careers page. Please check the URL and try again.",
+                { duration: 5000 },
+              );
+
+              setCompanyName("");
+              setCareersUrl("");
+              setOpen(false);
               return true;
             } else if (attempts >= maxAttempts) {
-              toast.info(
-                "Job fetching is taking longer than expected. Check back soon!",
+              await databases.deleteDocument(
+                DATABASE_ID,
+                COMPANIES_COLLECTION_ID,
+                tempCompanyId,
               );
-              if (onCompanyAdded) onCompanyAdded();
+
+              toast.error(
+                "Request timed out. Please try again with a different careers page URL.",
+                { duration: 5000 },
+              );
+
+              setCompanyName("");
+              setCareersUrl("");
+              setOpen(false);
               return true;
             }
 
@@ -96,8 +150,27 @@ export default function SubmitCompanyDialog({ onCompanyAdded }) {
             return await checkExecution();
           } catch (error) {
             console.error("Error checking execution:", error);
-            toast.info("Jobs will be fetched in the background.");
-            if (onCompanyAdded) onCompanyAdded();
+
+            if (tempCompanyId) {
+              try {
+                await databases.deleteDocument(
+                  DATABASE_ID,
+                  COMPANIES_COLLECTION_ID,
+                  tempCompanyId,
+                );
+              } catch (deleteError) {
+                console.error("Error deleting company:", deleteError);
+              }
+            }
+
+            toast.error(
+              "An error occurred while processing your request. Please try again.",
+              { duration: 5000 },
+            );
+
+            setCompanyName("");
+            setCareersUrl("");
+            setOpen(false);
             return true;
           }
         };
@@ -105,18 +178,46 @@ export default function SubmitCompanyDialog({ onCompanyAdded }) {
         await checkExecution();
       } catch (funcError) {
         console.error("Function execution error:", funcError);
-        toast.info(
-          "Company added! Jobs will be fetched in the next scheduled update.",
-        );
-        if (onCompanyAdded) onCompanyAdded();
-      }
 
-      setCompanyName("");
-      setCareersUrl("");
-      setOpen(false);
+        if (tempCompanyId) {
+          try {
+            await databases.deleteDocument(
+              DATABASE_ID,
+              COMPANIES_COLLECTION_ID,
+              tempCompanyId,
+            );
+          } catch (deleteError) {
+            console.error("Error deleting company:", deleteError);
+          }
+        }
+
+        toast.error(
+          "Unable to connect to the careers page. Please verify the URL and try again.",
+          { duration: 5000 },
+        );
+
+        setCompanyName("");
+        setCareersUrl("");
+        setOpen(false);
+      }
     } catch (error) {
       console.error("Error:", error);
-      toast.error("Failed to submit company");
+
+      if (tempCompanyId) {
+        try {
+          await databases.deleteDocument(
+            DATABASE_ID,
+            COMPANIES_COLLECTION_ID,
+            tempCompanyId,
+          );
+        } catch (deleteError) {
+          console.error("Error deleting company:", deleteError);
+        }
+      }
+
+      toast.error("Failed to submit company. Please try again.", {
+        duration: 5000,
+      });
     } finally {
       setLoading(false);
     }
