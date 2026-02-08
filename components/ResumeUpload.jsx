@@ -285,14 +285,20 @@ export default function ResumeUpload({ companies = [] }) {
         if (trimmed.match(/^(?:Match\s+)?Score:\s*(.+)$/i)) {
           const scoreMatch = trimmed.match(/^(?:Match\s+)?Score:\s*(.+)$/i);
           currentJob.score = scoreMatch[1].trim();
-        } else if (trimmed.match(/^Why:\s*(.+)$/i)) {
-          const whyMatch = trimmed.match(/^Why:\s*(.+)$/i);
+        } else if (
+          trimmed.match(/^Why:\s*(.+)$/i) ||
+          trimmed.match(/^Match:\s*(.+)$/i)
+        ) {
+          const whyMatch =
+            trimmed.match(/^Why:\s*(.+)$/i) ||
+            trimmed.match(/^Match:\s*(.+)$/i);
           currentJob.why = whyMatch[1].trim();
+        } else if (trimmed.match(/^Apply:\s*(.+)$/i)) {
+          currentJob.website = trimmed.match(/^Apply:\s*(.+)$/i)[1].trim();
         } else if (trimmed.match(/^Website:\s*(.+)$/i)) {
-          const websiteMatch = trimmed.match(/^Website:\s*(.+)$/i);
-          currentJob.website = websiteMatch[1].trim();
+          currentJob.website = trimmed.match(/^Website:\s*(.+)$/i)[1].trim();
         } else if (trimmed.startsWith("http")) {
-          currentJob.website = trimmed;
+          currentJob.website = trimmed.trim();
         }
       }
     }
@@ -375,6 +381,7 @@ export default function ResumeUpload({ companies = [] }) {
           fileId: fileUpload.$id,
           matchCount: 3,
           searchMode: mode,
+          startFrom: 0,
         }),
       });
 
@@ -447,6 +454,10 @@ export default function ResumeUpload({ companies = [] }) {
 
     setExpandLoading(true);
 
+    const currentShowingCount =
+      mode === "database" ? databaseShowingCount : webShowingCount;
+    const nextStart = currentShowingCount;
+
     try {
       const response = await fetch("/api/match-jobs", {
         method: "POST",
@@ -455,6 +466,7 @@ export default function ResumeUpload({ companies = [] }) {
           fileId: currentFileId,
           matchCount: 10,
           searchMode: mode,
+          startFrom: nextStart,
           cachedWebJobs: mode === "web" ? cachedWebJobs : undefined,
         }),
       });
@@ -488,10 +500,10 @@ export default function ResumeUpload({ companies = [] }) {
 
             if (mode === "database") {
               setDatabaseResults(parsedResults);
-              setDatabaseShowingCount(10);
+              setDatabaseShowingCount(nextStart + 10);
             } else {
               setWebResults(parsedResults);
-              setWebShowingCount(10);
+              setWebShowingCount(nextStart + 10);
             }
 
             setAnalyzing(false);
@@ -575,7 +587,7 @@ export default function ResumeUpload({ companies = [] }) {
             </TableBody>
           </Table>
         </div>
-        {!analyzing && showingCount === 3 && results.length >= 3 && (
+        {!analyzing && showingCount < 30 && results.length >= showingCount && (
           <div className="flex justify-center pt-4">
             <Button
               onClick={() => handleSeeMore(mode)}
