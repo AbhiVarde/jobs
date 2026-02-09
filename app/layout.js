@@ -19,44 +19,74 @@ const geistMono = Geist_Mono({
 
 export const metadata = {
   title: {
-    default: "Jobs",
+    default: "Jobs // AI-Powered Job Matching Platform",
     template: "%s // Jobs",
   },
   description:
-    "AI-powered job matching platform. Upload your resume and discover opportunities from our curated database or across the entire web using Exa's intelligent semantic search.",
+    "AI-powered job matching platform with dual search modes. Upload your resume and get personalized job matches from our curated database or search thousands of jobs across the web using Exa AI's semantic search.",
   applicationName: "Jobs",
   keywords: [
     "AI job search",
     "job matching",
-    "resume scanner",
+    "resume analysis",
     "semantic job search",
     "Exa AI jobs",
-    "job board",
+    "intelligent job board",
     "career opportunities",
     "automated job matching",
+    "resume to job matching",
+    "AI career platform",
+    "job recommendation AI",
+    "smart job search",
+    "Groq AI jobs",
+    "web job search",
+    "database job search",
   ],
+  authors: [{ name: "Abhi Varde", url: "https://abhivarde.in" }],
+  creator: "Abhi Varde",
+  publisher: "Abhi Varde",
+  metadataBase: new URL("https://jobs.abhivarde.in"),
+  alternates: {
+    canonical: "/",
+  },
   openGraph: {
-    title: "Jobs // AI-Powered Job Matching",
+    title: "Jobs // AI-Powered Job Matching Platform",
     description:
-      "Upload your resume once and let AI discover the best opportunities.",
+      "Dual-mode AI job search: Find matches in our curated database or explore thousands of jobs across the web. Upload your resume and let AI find your perfect opportunity.",
     type: "website",
     url: "https://jobs.abhivarde.in",
     siteName: "Jobs",
+    locale: "en_US",
     images: [
       {
         url: "/og-image.png",
         width: 1200,
         height: 630,
-        alt: "Jobs – AI-Powered Job Matching Platform",
+        alt: "Jobs // AI-Powered Job Matching Platform with Dual Search",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Jobs // AI-Powered Job Matching",
+    title: "Jobs // AI-Powered Job Matching Platform",
     description:
-      "AI job matching made simple. Upload your resume and discover opportunities across our database or the entire web.",
+      "Upload your resume once. Get AI-matched jobs from our database or search the entire web with Exa AI. Dual-mode job search made intelligent.",
+    creator: "@abhivarde9h",
     images: ["/og-image.png"],
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-video-preview": -1,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+    },
+  },
+  verification: {
+    google: "your-google-verification-code",
   },
 };
 

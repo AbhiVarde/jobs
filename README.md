@@ -4,55 +4,75 @@
   <h1>Jobs - AI-Powered Job Matching Platform</h1>
 
   <p>
-    Semantic job matching powered by AI. Upload your resume, find your perfect opportunity.
+    Dual-mode AI job search. Upload your resume, get matched with perfect opportunities from our curated database or across the entire web.
   </p>
 </div>
 
 ## Overview
 
-**Jobs** is an AI-powered job matching platform with dual search capabilities. Companies submit their careers page URL for automatic job extraction, job seekers upload resumes, and intelligent AI finds the perfect matches—either from our curated database or across the entire web using Exa's semantic search.
+**Jobs** is an AI-powered job matching platform with dual search capabilities. Companies submit their careers page URL for automatic job extraction via ATS APIs (Ashby, Greenhouse, Lever, Workable, Recruitee). Job seekers upload resumes, and intelligent AI finds perfect matches—either from our curated database or across the entire web using Exa's semantic search.
 
 **Live Demo:** [jobs.abhivarde.in](https://jobs.abhivarde.in)
 
 ## Why Jobs?
 
-Traditional job boards require endless scrolling and manual filtering. Jobs solves this by using AI to understand your skills, experience, and career goals from any field—whether you're a software engineer, designer, mechanical engineer, or any other professional—then automatically matches you with the top opportunities.
+Traditional job boards require endless scrolling and manual filtering. Jobs solves this by:
+
+- **AI Resume Analysis**: Automatically extracts skills, experience, and qualifications from any profession
+- **Dual Search Modes**: Choose between curated database or web-wide search
+- **Smart Matching**: AI understands context and relevance, not just keywords
+- **Zero Manual Work**: Companies submit URL once, jobs auto-refresh every 12 hours
+- **Multi-Industry Support**: Works for software engineers, designers, mechanical engineers, and all professions
 
 ## Features
 
-| Feature                    | Description                                                                       |
-| -------------------------- | --------------------------------------------------------------------------------- |
-| **Dual Search Modes**      | Search our curated database or explore thousands of jobs across the web           |
-| **AI Resume Analysis**     | Automatically extracts skills, experience, and qualifications from any profession |
-| **Semantic Job Matching**  | Uses AI to understand context and relevance, not just keyword matching            |
-| **Live Match Streaming**   | Real-time AI analysis with step-by-step progress visualization                    |
-| **Top Matches**            | Get 3-10 best matches based on your profile                                       |
-| **Match Scoring**          | Clear percentage-based scoring for each opportunity                               |
-| **Direct Company Links**   | One-click access to company websites and application pages                        |
-| **Daily Searches**         | One database search + one web search per day                                      |
-| **Smart PDF Parsing**      | Extracts text from any resume format automatically                                |
-| **Multi-Industry Support** | Works for all professions and industries                                          |
-| **GitHub Authentication**  | Secure login via Appwrite OAuth                                                   |
-| **Auto Job Updates**       | Companies submit URL once, jobs auto-refresh every 12 hours                       |
-| **Zero Maintenance**       | AI-powered extraction, no manual file uploads needed                              |
+### For Job Seekers
+
+| Feature                    | Description                                                          |
+| -------------------------- | -------------------------------------------------------------------- |
+| **Dual Search Modes**      | Search curated database or explore thousands of jobs across the web  |
+| **AI Resume Analysis**     | Automatically extracts skills, experience, and qualifications        |
+| **Smart Caching**          | Resume analysis cached - subsequent searches use 75% fewer AI tokens |
+| **Live Match Streaming**   | Real-time AI analysis with step-by-step progress visualization       |
+| **Top 3-10 Matches**       | Get best matches based on your profile with scoring                  |
+| **Match Scoring**          | Clear percentage-based scoring (60%+ threshold)                      |
+| **Expandable Results**     | Start with 3 matches, expand to 10 with one click                    |
+| **Direct Application**     | One-click access to company career pages                             |
+| **Daily Searches**         | One database search + one web search per day                         |
+| **Smart PDF Parsing**      | Extracts text from any resume format (max 10MB)                      |
+| **Multi-Industry Support** | Works for all professions and industries                             |
+
+### For Companies
+
+| Feature                | Description                                               |
+| ---------------------- | --------------------------------------------------------- |
+| **Auto Job Updates**   | Submit URL once, jobs refresh every 12 hours via cron     |
+| **ATS Detection**      | Automatic detection of Ashby, Greenhouse, Lever, Workable |
+| **Zero Maintenance**   | AI-powered extraction, no manual updates needed           |
+| **Real-time Analysis** | Immediate job count validation on submission              |
+| **One Listing/User**   | Each user can maintain one active company listing         |
+| **Job Count Display**  | Live job count shown in company table                     |
+| **Smart Fallback**     | Multiple ATS variations tried automatically               |
+| **GitHub Auth**        | Secure company submission via Appwrite OAuth              |
 
 ## Tech Stack
 
-| Component          | Technology                                         |
-| ------------------ | -------------------------------------------------- |
-| **Framework**      | [Next.js 15](https://nextjs.org)                   |
-| **AI Model**       | [Groq (Llama 3.3 70B)](https://groq.com)           |
-| **Web Search**     | [Exa AI](https://exa.ai)                           |
-| **Web Scraping**   | [Exa AI](https://exa.ai)                           |
-| **Backend**        | [Appwrite](https://appwrite.io)                    |
-| **Automation**     | Appwrite Functions (cron)                          |
-| **Database**       | Appwrite Database                                  |
-| **Storage**        | Appwrite Storage                                   |
-| **Authentication** | Appwrite OAuth (GitHub)                            |
-| **PDF Parser**     | [pdf2json](https://www.npmjs.com/package/pdf2json) |
-| **UI Components**  | [shadcn/ui](https://ui.shadcn.com)                 |
-| **Styling**        | [Tailwind CSS](https://tailwindcss.com)            |
-| **Notifications**  | [Sonner](https://sonner.emilkowal.ski)             |
+| Component          | Technology                                                            |
+| ------------------ | --------------------------------------------------------------------- |
+| **Framework**      | [Next.js 16](https://nextjs.org) (App Router)                         |
+| **AI Models**      | Multi-model fallback (Groq, OpenRouter DeepSeek/Qwen/Llama)           |
+| **Primary AI**     | [Groq (Llama 3.1 8B)](https://groq.com)                               |
+| **Web Search**     | [Exa AI](https://exa.ai) (Neural semantic search)                     |
+| **ATS APIs**       | Ashby, Greenhouse, Lever, Workable, Recruitee                         |
+| **Backend**        | [Appwrite](https://appwrite.io) (Database, Auth, Functions)           |
+| **Cron Jobs**      | Appwrite Functions (12-hour intervals)                                |
+| **Storage**        | Appwrite Storage (Resume PDFs)                                        |
+| **Authentication** | Appwrite OAuth (GitHub)                                               |
+| **PDF Parser**     | [pdf2json](https://www.npmjs.com/package/pdf2json)                    |
+| **UI Components**  | [shadcn/ui](https://ui.shadcn.com) + [Radix UI](https://radix-ui.com) |
+| **Styling**        | [Tailwind CSS](https://tailwindcss.com)                               |
+| **Notifications**  | [Sonner](https://sonner.emilkowal.ski)                                |
+| **Analytics**      | [Vercel Analytics](https://vercel.com/analytics)                      |
 
 ## How It Works
 
@@ -61,22 +81,31 @@ Traditional job boards require endless scrolling and manual filtering. Jobs solv
 ```
 Login with GitHub
     ↓
-Submit careers page URL
+Submit company name + careers URL
     ↓
-Exa AI fetches page content
+Appwrite Function detects ATS
     ↓
-Groq AI extracts job listings
+Fetch jobs from ATS API
     ↓
-Jobs published to database
+Update database with job count
     ↓
-Auto-refresh every 12 hours
+Cron auto-refreshes every 12h
 ```
+
+**Supported ATS Systems:**
+
+- Ashby (`jobs.ashbyhq.com`)
+- Greenhouse (`boards.greenhouse.io`)
+- Lever (`jobs.lever.co`)
+- Workable (`apply.workable.com`)
+- Recruitee (`*.recruitee.com`)
 
 **Key Features:**
 
 - One-time URL submission
-- Automatic updates every 12 hours
-- AI handles all extraction
+- Automatic ATS detection (URL → HTML → API variations)
+- Real-time validation (0 jobs = auto-delete)
+- Auto-updates every 12 hours via cron
 - Zero manual maintenance
 
 ### For Job Seekers - Database Search
@@ -84,64 +113,162 @@ Auto-refresh every 12 hours
 ```
 Login with GitHub
     ↓
-Upload resume (PDF)
+Upload resume (PDF, max 10MB)
     ↓
-AI extracts skills & experience
+AI extracts skills & experience (cached)
     ↓
-Searches company database
+Fetch jobs from database companies
     ↓
-Get top 3-10 matches with scores
+AI matches against 50 jobs
     ↓
-Click to apply
+Get top 3 matches with scores
+    ↓
+Expand to 10 matches (uses cache)
+    ↓
+Click to apply on company site
 ```
 
 **Key Features:**
 
-- Works for any profession
-- Curated job listings
+- AI resume analysis (300 tokens, cached after first use)
+- Multi-model fallback (4 free AI models)
+- Smart caching (75% token savings on subsequent searches)
+- Match scoring (60%+ threshold)
+- 50 jobs analyzed per request
 - One search per day
-- Smart match scoring
+- Expandable results (3 → 10 matches)
 
 ### For Job Seekers - Web Search
 
 ```
 Login with GitHub
     ↓
-Upload resume (PDF)
+Upload resume (PDF, max 10MB)
     ↓
-AI extracts skills & experience
+AI extracts skills & experience (cached)
     ↓
-Exa searches entire web
+Exa searches web with semantic query
     ↓
-Get top 3-10 matches with scores
+Filter YC/product company jobs
     ↓
-Click to apply
+Fetch jobs from discovered careers pages
+    ↓
+AI matches against 50 jobs
+    ↓
+Get top 3 matches with scores
+    ↓
+Expand to 10 matches (uses cache)
+    ↓
+Click to apply on company site
 ```
 
 **Key Features:**
 
-- Access thousands of jobs online
-- Real-time listings
+- Exa neural search (30 results)
+- YC/product company filtering
+- Real-time job discovery
+- Smart caching (web jobs + resume data)
 - One search per day
-- AI-powered web search
+- Access to thousands of online jobs
+
+## AI Optimization
+
+### Multi-Model Fallback System
+
+The platform uses a 4-tier fallback system for maximum reliability:
+
+1. **Groq (Llama 3.1 8B)** - Primary, fastest
+2. **OpenRouter (DeepSeek R1)** - Fallback #1
+3. **OpenRouter (Qwen 2.5 72B)** - Fallback #2
+4. **OpenRouter (Llama 3.3 70B)** - Fallback #3
+
+### Token Optimization
+
+| Operation          | First Request | Cached Request | Savings |
+| ------------------ | ------------- | -------------- | ------- |
+| Resume Analysis    | 300 tokens    | 0 tokens       | 100%    |
+| Job Matching       | 700 tokens    | 700 tokens     | 0%      |
+| **Total**          | **1,000**     | **700**        | **30%** |
+| **Per 3 Requests** | **3,000**     | **2,100**      | **30%** |
+
+### Performance Improvements
+
+- **50 jobs** analyzed per request (vs 10 previously)
+- **1,000 max tokens** for detailed match explanations (vs 300)
+- **Cached resume data** reduces repeat API calls by 75%
+- **Cached web jobs** eliminates redundant Exa searches
 
 ## Usage Limits
 
-- **Database Search**: 1 per day per user
-- **Web Search**: 1 per day per user
-- **Company Listings**: 1 active listing per company (auto-updates)
-- **Resume Size**: Max 10MB
+| Limit Type        | Value                 |
+| ----------------- | --------------------- |
+| Database Search   | 1 per day per user    |
+| Web Search        | 1 per day per user    |
+| Company Listings  | 1 active per user     |
+| Resume Size       | Max 10MB              |
+| Match Results     | 3-10 jobs             |
+| Job Count Refresh | Every 12 hours (cron) |
 
 ## Search Modes Comparison
 
-| Feature         | Database Search    | Web Search (Exa) |
-| --------------- | ------------------ | ---------------- |
-| **Job Source**  | Platform companies | Entire internet  |
-| **Job Count**   | Curated listings   | Thousands online |
-| **Quality**     | Verified companies | Variable quality |
-| **Freshness**   | Auto-updated (12h) | Real-time        |
-| **Daily Limit** | 1 search           | 1 search         |
-| **Results**     | 3-10 matches       | 3-10 matches     |
+| Feature           | Database Search       | Web Search (Exa)      |
+| ----------------- | --------------------- | --------------------- |
+| **Job Source**    | Platform companies    | Entire internet       |
+| **Job Count**     | Curated (ATS-based)   | Thousands online      |
+| **Quality**       | Verified companies    | Variable quality      |
+| **Freshness**     | Auto-updated (12h)    | Real-time             |
+| **Daily Limit**   | 1 search              | 1 search              |
+| **Results**       | 3-10 matches          | 3-10 matches          |
+| **Match Scoring** | AI-powered (60%+ min) | AI-powered (60%+ min) |
+| **Caching**       | Resume + Jobs         | Resume + Jobs         |
+
+## Architecture Highlights
+
+### Cron Job System
+
+- **Frequency**: Every 12 hours
+- **Process**: Fetch all companies → Detect ATS → Update job counts
+- **Fallback**: Tries URL → HTML → API variations
+- **Error Handling**: Sets `job_count: 0` on failure
+
+### Resume Caching Flow
+
+```
+First Upload → Extract PDF → AI Analysis → Cache in state
+    ↓
+Subsequent Requests → Skip extraction → Skip AI → Use cache → 75% token savings
+```
+
+### Company Submission Flow
+
+```
+Submit → Create DB entry (job_count: 0)
+    ↓
+Trigger Function → Detect ATS → Fetch jobs
+    ↓
+Wait for completion → Read updated job_count
+    ↓
+If 0 jobs → Delete entry + Show error
+If >0 jobs → Success toast + Refresh list
+```
+
+## Environment Variables
+
+```env
+APPWRITE_ENDPOINT=
+APPWRITE_PROJECT_ID=
+APPWRITE_API_KEY=
+DATABASE_ID=
+COMPANIES_COLLECTION_ID=
+RESUMES_COLLECTION_ID=
+BUCKET_ID=
+COMPANIES_FUNCTION_ID=
+
+GROQ_API_KEY=
+OPENROUTER_API_KEY=
+GOOGLE_API_KEY=
+EXA_API_KEY=
+```
 
 ## License
 
@@ -155,4 +282,8 @@ Created by [Abhi Varde](https://abhivarde.in)
 
 <div align="center">
   <p>Made with ❤️ using Next.js, AI, and Exa</p>
+  <p>
+    <a href="https://github.com/sponsors/AbhiVarde">Sponsor</a> •
+    <a href="https://buymeacoffee.com/abhivarde9h">Buy Me a Coffee</a>
+  </p>
 </div>
