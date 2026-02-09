@@ -701,7 +701,7 @@ export async function POST(req) {
       matchCount = 3,
       searchMode = "database",
       cachedWebJobs,
-      startFrom = 0,
+      cachedResumeData,
     } = body;
 
     if (!fileId) {
@@ -712,27 +712,35 @@ export async function POST(req) {
     }
 
     const requestedMatches = Math.min(Math.max(matchCount, 3), 10);
-    const jobsPerPage = 10;
 
-    console.log("Extracting resume text...");
-    const fileUrl = storage.getFileView(BUCKET_ID, fileId);
-    const fileResponse = await fetch(fileUrl);
-    const arrayBuffer = await fileResponse.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-    const resumeText = await extractTextFromPDF(buffer);
+    let resumeData;
+    let resumeText;
 
-    if (!resumeText || resumeText.trim().length === 0) {
-      return NextResponse.json(
-        { error: "Could not extract text from PDF" },
-        { status: 400 },
-      );
+    if (cachedResumeData) {
+      console.log("Using cached resume analysis");
+      resumeData = cachedResumeData;
+      resumeText = "";
+    } else {
+      console.log("Extracting resume text...");
+      const fileUrl = storage.getFileView(BUCKET_ID, fileId);
+      const fileResponse = await fetch(fileUrl);
+      const arrayBuffer = await fileResponse.arrayBuffer();
+      const buffer = Buffer.from(arrayBuffer);
+      resumeText = await extractTextFromPDF(buffer);
+
+      if (!resumeText || resumeText.trim().length === 0) {
+        return NextResponse.json(
+          { error: "Could not extract text from PDF" },
+          { status: 400 },
+        );
+      }
+
+      console.log(`Resume text extracted: ${resumeText.length} characters`);
+
+      console.log("Analyzing resume...");
+      resumeData = await extractSkillsAndExperienceFromResume(resumeText);
+      console.log("Resume analysis:", resumeData);
     }
-
-    console.log(`Resume text extracted: ${resumeText.length} characters`);
-
-    console.log("Analyzing resume...");
-    const resumeData = await extractSkillsAndExperienceFromResume(resumeText);
-    console.log("Resume analysis:", resumeData);
 
     let validJobs = [];
 
@@ -784,18 +792,18 @@ export async function POST(req) {
       ? `Experience: ${resumeData.experience}\n`
       : "";
 
+    const jobsToInclude = flattenedJobs.slice(0, 50);
+
     const prompt = `You are an expert technical recruiter who matches candidates to YC-backed and product/tech startups.
 
 **Candidate:**
 ${skillsInfo}${roleInfo}${experienceInfo}
-Resume excerpt: ${resumeText.substring(0, 2500)}
 
 **Available Jobs (use ONLY these exact entries):**
-${flattenedJobs
-  .slice(startFrom, startFrom + jobsPerPage)
+${jobsToInclude
   .map(
     (job, idx) =>
-      `${startFrom + idx + 1}. COMPANY: ${job.company_name}
+      `${idx + 1}. COMPANY: ${job.company_name}
    JOB TITLE: ${job.job_title}
    LOCATION: ${job.location || "Remote / Not specified"}
    CAREERS URL: ${job.careers_url}`,
@@ -840,7 +848,7 @@ Apply: https://company.com/careers
           model: modelConfig.provider(modelConfig.model),
           prompt: prompt,
           temperature: 0.3,
-          maxTokens: Math.min(300, modelConfig.maxTokens),
+          maxTokens: Math.min(1000, modelConfig.maxTokens),
         });
 
         let fullResponse = "";
@@ -876,6 +884,12 @@ Apply: https://company.com/careers
         headers.set(
           "X-Cached-Jobs",
           Buffer.from(JSON.stringify(validJobs)).toString("base64"),
+        );
+      }
+      if (!cachedResumeData) {
+        headers.set(
+          "X-Resume-Data",
+          Buffer.from(JSON.stringify(resumeData)).toString("base64"),
         );
       }
 

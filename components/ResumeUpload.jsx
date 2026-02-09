@@ -141,6 +141,7 @@ export default function ResumeUpload({ companies = [] }) {
   const [activeSearchMode, setActiveSearchMode] = useState("web");
   const [activeTab, setActiveTab] = useState("web");
   const [cachedWebJobs, setCachedWebJobs] = useState(null);
+  const [cachedResumeData, setCachedResumeData] = useState(null);
   const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
   const databaseSteps = [
@@ -381,16 +382,20 @@ export default function ResumeUpload({ companies = [] }) {
           fileId: fileUpload.$id,
           matchCount: 3,
           searchMode: mode,
-          startFrom: 0,
         }),
       });
+
+      const resumeDataHeader = response.headers.get("X-Resume-Data");
+      if (resumeDataHeader) {
+        const decodedData = Buffer.from(resumeDataHeader, "base64").toString();
+        setCachedResumeData(JSON.parse(decodedData));
+      }
 
       if (mode === "web") {
         const cachedJobs = response.headers.get("X-Cached-Jobs");
         if (cachedJobs) {
-          setCachedWebJobs(
-            JSON.parse(Buffer.from(cachedJobs, "base64").toString()),
-          );
+          const decodedJobs = Buffer.from(cachedJobs, "base64").toString();
+          setCachedWebJobs(JSON.parse(decodedJobs));
         }
       }
 
@@ -468,6 +473,7 @@ export default function ResumeUpload({ companies = [] }) {
           searchMode: mode,
           startFrom: nextStart,
           cachedWebJobs: mode === "web" ? cachedWebJobs : undefined,
+          cachedResumeData: cachedResumeData,
         }),
       });
 
