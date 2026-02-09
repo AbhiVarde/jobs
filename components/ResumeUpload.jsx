@@ -13,7 +13,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Loader2, ExternalLink, Database, Globe } from "lucide-react";
+import {
+  Loader2,
+  ExternalLink,
+  Database,
+  Globe,
+  AlertCircle,
+  RefreshCw,
+} from "lucide-react";
 import {
   storage,
   databases,
@@ -134,15 +141,12 @@ export default function ResumeUpload({ companies = [] }) {
   const [hasWebSearchedToday, setHasWebSearchedToday] = useState(false);
   const [loadingCheck, setLoadingCheck] = useState(true);
   const [currentDocumentId, setCurrentDocumentId] = useState(null);
-  const [currentFileId, setCurrentFileId] = useState(null);
-  const [databaseShowingCount, setDatabaseShowingCount] = useState(3);
-  const [webShowingCount, setWebShowingCount] = useState(3);
-  const [expandLoading, setExpandLoading] = useState(false);
   const [activeSearchMode, setActiveSearchMode] = useState("web");
   const [activeTab, setActiveTab] = useState("web");
-  const [cachedWebJobs, setCachedWebJobs] = useState(null);
-  const [cachedResumeData, setCachedResumeData] = useState(null);
+  const [errorMessage, setErrorMessage] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
   const MAX_FILE_SIZE = 10 * 1024 * 1024;
+  const MAX_RETRIES = 2;
 
   const databaseSteps = [
     "Initializing AI analysis...",
@@ -233,24 +237,17 @@ export default function ResumeUpload({ companies = [] }) {
             databaseMatch.match_results || "",
           );
           setDatabaseResults(parsedResults);
-          const count = databaseMatch.is_expanded
-            ? 10
-            : databaseMatch.match_count || 3;
-          setDatabaseShowingCount(count);
         }
 
         if (webMatch) {
           setHasWebSearchedToday(true);
           const parsedResults = parseMatchResults(webMatch.match_results || "");
           setWebResults(parsedResults);
-          const count = webMatch.is_expanded ? 10 : webMatch.match_count || 3;
-          setWebShowingCount(count);
         }
 
         if (databaseMatch || webMatch) {
           setShowResults(true);
           setCurrentDocumentId(response.documents[0].$id);
-          setCurrentFileId(response.documents[0].file_id);
         }
       } catch (error) {
         console.error("Error checking today match:", error);
@@ -288,16 +285,20 @@ export default function ResumeUpload({ companies = [] }) {
           currentJob.score = scoreMatch[1].trim();
         } else if (
           trimmed.match(/^Why:\s*(.+)$/i) ||
-          trimmed.match(/^Match:\s*(.+)$/i)
+          trimmed.match(/^Match:\s*(.+)$/i) ||
+          trimmed.match(/^Reason:\s*(.+)$/i)
         ) {
           const whyMatch =
             trimmed.match(/^Why:\s*(.+)$/i) ||
-            trimmed.match(/^Match:\s*(.+)$/i);
+            trimmed.match(/^Match:\s*(.+)$/i) ||
+            trimmed.match(/^Reason:\s*(.+)$/i);
           currentJob.why = whyMatch[1].trim();
         } else if (trimmed.match(/^Apply:\s*(.+)$/i)) {
           currentJob.website = trimmed.match(/^Apply:\s*(.+)$/i)[1].trim();
         } else if (trimmed.match(/^Website:\s*(.+)$/i)) {
           currentJob.website = trimmed.match(/^Website:\s*(.+)$/i)[1].trim();
+        } else if (trimmed.match(/^URL:\s*(.+)$/i)) {
+          currentJob.website = trimmed.match(/^URL:\s*(.+)$/i)[1].trim();
         } else if (trimmed.startsWith("http")) {
           currentJob.website = trimmed.trim();
         }
@@ -305,12 +306,15 @@ export default function ResumeUpload({ companies = [] }) {
     }
 
     if (currentJob) jobs.push(currentJob);
-    return jobs;
+
+    return jobs.filter((job) => job.company && job.role);
   };
 
   const handleFileSelect = (e, mode) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    setErrorMessage("");
 
     if (file.type !== "application/pdf") {
       toast.error("Please upload a PDF file only");
@@ -331,7 +335,7 @@ export default function ResumeUpload({ companies = [] }) {
     }
   };
 
-  const handleSubmit = async (e, mode) => {
+  const handleSubmit = async (e, mode, isRetry = false) => {
     e.preventDefault();
 
     if (!user) {
@@ -348,6 +352,7 @@ export default function ResumeUpload({ companies = [] }) {
 
     setLoading(true);
     setActiveSearchMode(mode);
+    setErrorMessage("");
 
     try {
       const fileUpload = await storage.createFile(BUCKET_ID, ID.unique(), file);
@@ -360,183 +365,172 @@ export default function ResumeUpload({ companies = [] }) {
           file_id: fileUpload.$id,
           user_id: user.$id,
           match_results: "",
-          match_count: 3,
+          match_count: 10,
           is_expanded: false,
           search_mode: mode,
         },
       );
 
       setCurrentDocumentId(document.$id);
-      setCurrentFileId(fileUpload.$id);
 
-      toast.success("Resume uploaded successfully!");
+      if (!isRetry) {
+        toast.success("Resume uploaded successfully!");
+      }
+
       setShowResults(true);
       setShowLoader(true);
       setAnalyzing(true);
       setLoading(false);
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 180000);
 
       const response = await fetch("/api/match-jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           fileId: fileUpload.$id,
-          matchCount: 3,
           searchMode: mode,
         }),
+        signal: controller.signal,
       });
 
-      const resumeDataHeader = response.headers.get("X-Resume-Data");
-      if (resumeDataHeader) {
-        const decodedData = Buffer.from(resumeDataHeader, "base64").toString();
-        setCachedResumeData(JSON.parse(decodedData));
-      }
-
-      if (mode === "web") {
-        const cachedJobs = response.headers.get("X-Cached-Jobs");
-        if (cachedJobs) {
-          const decodedJobs = Buffer.from(cachedJobs, "base64").toString();
-          setCachedWebJobs(JSON.parse(decodedJobs));
-        }
-      }
+      clearTimeout(timeoutId);
 
       if (!response.ok) {
-        const errorData = await response.json();
+        const errorData = await response
+          .json()
+          .catch(() => ({ error: "Unknown error" }));
         throw new Error(errorData.error || "Failed to analyze resume");
       }
 
       const reader = response.body?.getReader();
       const decoder = new TextDecoder();
 
-      if (reader) {
-        let fullText = "";
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) {
-            const parsedResults = parseMatchResults(fullText);
-            await databases.updateDocument(
-              DATABASE_ID,
-              RESUMES_COLLECTION_ID,
-              document.$id,
-              {
-                match_results: fullText,
-              },
-            );
+      if (!reader) {
+        throw new Error("No response stream available");
+      }
 
-            if (mode === "database") {
-              setDatabaseResults(parsedResults);
-              setHasMatchedToday(true);
-            } else {
-              setWebResults(parsedResults);
-              setHasWebSearchedToday(true);
-            }
+      let fullText = "";
+      let hasReceivedData = false;
 
-            setAnalyzing(false);
-            setShowLoader(false);
-            break;
+      while (true) {
+        const { done, value } = await reader.read();
+
+        if (done) {
+          if (!hasReceivedData || fullText.trim().length < 50) {
+            throw new Error("Incomplete response received");
           }
-          const chunk = decoder.decode(value, { stream: true });
-          fullText += chunk;
+
           const parsedResults = parseMatchResults(fullText);
+
+          if (parsedResults.length === 0) {
+            throw new Error("No valid job matches found in response");
+          }
+
+          await databases.updateDocument(
+            DATABASE_ID,
+            RESUMES_COLLECTION_ID,
+            document.$id,
+            {
+              match_results: fullText,
+            },
+          );
 
           if (mode === "database") {
             setDatabaseResults(parsedResults);
+            setHasMatchedToday(true);
           } else {
             setWebResults(parsedResults);
+            setHasWebSearchedToday(true);
           }
+
+          setAnalyzing(false);
+          setShowLoader(false);
+          setRetryCount(0);
+          toast.success(`Found ${parsedResults.length} matching jobs!`);
+          break;
+        }
+
+        hasReceivedData = true;
+        const chunk = decoder.decode(value, { stream: true });
+        fullText += chunk;
+
+        const parsedResults = parseMatchResults(fullText);
+
+        if (mode === "database") {
+          setDatabaseResults(parsedResults);
+        } else {
+          setWebResults(parsedResults);
         }
       }
     } catch (error) {
       console.error("Error:", error);
-      toast.error(error.message || "Failed to analyze resume");
+
+      const errorMsg =
+        error.name === "AbortError"
+          ? "Request timed out. Please try again."
+          : error.message || "Failed to analyze resume";
+
+      setErrorMessage(errorMsg);
+
+      if (retryCount < MAX_RETRIES && !isRetry) {
+        setRetryCount(retryCount + 1);
+        toast.error(
+          `${errorMsg} Retrying... (${retryCount + 1}/${MAX_RETRIES})`,
+        );
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        return handleSubmit(e, mode, true);
+      }
+
+      toast.error(errorMsg);
       setAnalyzing(false);
       setLoading(false);
       setShowLoader(false);
     }
   };
 
-  const handleSeeMore = async (mode) => {
-    if (!currentFileId || !currentDocumentId) return;
+  const handleRetry = (mode) => {
+    setErrorMessage("");
+    setRetryCount(0);
 
-    setExpandLoading(true);
-
-    const currentShowingCount =
-      mode === "database" ? databaseShowingCount : webShowingCount;
-    const nextStart = currentShowingCount;
-
-    try {
-      const response = await fetch("/api/match-jobs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fileId: currentFileId,
-          matchCount: 10,
-          searchMode: mode,
-          startFrom: nextStart,
-          cachedWebJobs: mode === "web" ? cachedWebJobs : undefined,
-          cachedResumeData: cachedResumeData,
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error("Failed to load more matches");
-      }
-
-      const reader = response.body?.getReader();
-      const decoder = new TextDecoder();
-
-      if (reader) {
-        let fullText = "";
-        setAnalyzing(true);
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) {
-            const parsedResults = parseMatchResults(fullText);
-
-            await databases.updateDocument(
-              DATABASE_ID,
-              RESUMES_COLLECTION_ID,
-              currentDocumentId,
-              {
-                match_results: fullText,
-                match_count: 10,
-                is_expanded: true,
-              },
-            );
-
-            if (mode === "database") {
-              setDatabaseResults(parsedResults);
-              setDatabaseShowingCount(10);
-            } else {
-              setWebResults(parsedResults);
-              setWebShowingCount(10);
-            }
-
-            setAnalyzing(false);
-            break;
-          }
-          const chunk = decoder.decode(value, { stream: true });
-          fullText += chunk;
-          const parsedResults = parseMatchResults(fullText);
-
-          if (mode === "database") {
-            setDatabaseResults(parsedResults);
-          } else {
-            setWebResults(parsedResults);
-          }
-        }
-      }
-
-      toast.success("Loaded additional matches!");
-    } catch (error) {
-      console.error("Error:", error);
-      toast.error("Failed to load more matches");
-    } finally {
-      setExpandLoading(false);
+    if (mode === "database") {
+      setDatabaseResults([]);
+      setHasMatchedToday(false);
+    } else {
+      setWebResults([]);
+      setHasWebSearchedToday(false);
     }
+
+    setShowResults(false);
+    setShowLoader(false);
   };
 
-  const renderJobTable = (results, showingCount, mode) => {
+  const renderJobTable = (results, mode) => {
+    if (errorMessage && results.length === 0 && !analyzing) {
+      return (
+        <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-4 sm:px-5 sm:py-5">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+            <div className="flex-1">
+              <p className="text-sm font-medium text-destructive mb-2">
+                {errorMessage}
+              </p>
+              <Button
+                onClick={() => handleRetry(mode)}
+                variant="outline"
+                size="sm"
+                className="mt-2"
+              >
+                <RefreshCw className="h-4 w-4" />
+                Try Again
+              </Button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     if (results.length === 0 && !analyzing) {
       return (
         <div className="rounded-md border bg-card/40 px-4 py-3 sm:px-5 sm:py-4 text-center">
@@ -551,8 +545,6 @@ export default function ResumeUpload({ companies = [] }) {
     if (results.length === 0) {
       return null;
     }
-
-    const canExpand = showingCount < 10 && results.length > showingCount;
 
     return (
       <>
@@ -569,14 +561,14 @@ export default function ResumeUpload({ companies = [] }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {results.slice(0, showingCount).map((job, index) => (
+              {results.slice(0, 10).map((job, index) => (
                 <TableRow key={index}>
                   <TableCell className="font-medium">{index + 1}</TableCell>
                   <TableCell className="font-medium">{job.company}</TableCell>
                   <TableCell>{job.role}</TableCell>
                   <TableCell>{job.score}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">
-                    {job.why}
+                    {job.why || "Good match"}
                   </TableCell>
                   <TableCell>
                     {job.website && (
@@ -596,25 +588,6 @@ export default function ResumeUpload({ companies = [] }) {
           </Table>
         </div>
 
-        {canExpand && !analyzing && (
-          <div className="flex justify-center pt-4">
-            <Button
-              onClick={() => handleSeeMore(mode)}
-              variant="outline"
-              disabled={expandLoading}
-            >
-              {expandLoading ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Loading more...
-                </>
-              ) : (
-                "See More"
-              )}
-            </Button>
-          </div>
-        )}
-
         <p className="text-xs text-muted-foreground text-center italic pt-4">
           AI-generated results may contain errors. Please verify before
           applying.
@@ -626,12 +599,12 @@ export default function ResumeUpload({ companies = [] }) {
   if (loadingCheck) {
     return (
       <div className="max-w-5xl flex items-center justify-center py-12">
-        <p className="text-sm text-muted-foreground">Loading…</p>
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
     );
   }
 
-  const isBusy = loading || analyzing || showLoader || expandLoading;
+  const isBusy = loading || analyzing || showLoader;
 
   return (
     <div className="max-w-5xl mx-auto">
@@ -688,7 +661,7 @@ export default function ResumeUpload({ companies = [] }) {
                       accept=".pdf"
                       onChange={(e) => handleFileSelect(e, "database")}
                       required
-                      disabled={!hasDatabaseJobs}
+                      disabled={!hasDatabaseJobs || isBusy}
                     />
                   </div>
 
@@ -710,7 +683,7 @@ export default function ResumeUpload({ companies = [] }) {
                         Analyzing...
                       </>
                     ) : (
-                      "Search"
+                      "Search Jobs"
                     )}
                   </Button>
                 </div>
@@ -723,7 +696,7 @@ export default function ResumeUpload({ companies = [] }) {
                     </p>
                   )}
                   <p className="text-xs text-muted-foreground">
-                    Upload a PDF resume • Max 10MB
+                    Upload a PDF resume • Max 10MB • Text-based PDFs only
                   </p>
                 </div>
               </form>
@@ -737,11 +710,7 @@ export default function ResumeUpload({ companies = [] }) {
                   You've searched the database today. Results shown below.
                 </p>
               </div>
-              {renderJobTable(
-                databaseResults,
-                databaseShowingCount,
-                "database",
-              )}
+              {renderJobTable(databaseResults, "database")}
             </div>
           )}
 
@@ -756,12 +725,8 @@ export default function ResumeUpload({ companies = [] }) {
                     onDone={() => setShowLoader(false)}
                   />
                 )}
-                {databaseResults.length > 0 &&
-                  renderJobTable(
-                    databaseResults,
-                    databaseShowingCount,
-                    "database",
-                  )}
+                {(databaseResults.length > 0 || errorMessage) &&
+                  renderJobTable(databaseResults, "database")}
               </div>
             )}
         </TabsContent>
@@ -774,7 +739,8 @@ export default function ResumeUpload({ companies = [] }) {
                 Web Search with Exa AI
               </h4>
               <p className="text-xs text-muted-foreground mt-1">
-                Search jobs across the internet using AI-powered search
+                Search jobs across the internet using AI-powered search • Takes
+                1-3 minutes
               </p>
             </div>
 
@@ -794,6 +760,7 @@ export default function ResumeUpload({ companies = [] }) {
                       accept=".pdf"
                       onChange={(e) => handleFileSelect(e, "web")}
                       required
+                      disabled={isBusy}
                     />
                   </div>
 
@@ -813,7 +780,7 @@ export default function ResumeUpload({ companies = [] }) {
                         Searching...
                       </>
                     ) : (
-                      "Search"
+                      "Search Web"
                     )}
                   </Button>
                 </div>
@@ -825,7 +792,7 @@ export default function ResumeUpload({ companies = [] }) {
                     </p>
                   )}
                   <p className="text-xs text-muted-foreground">
-                    Upload a PDF resume • Max 10MB
+                    Upload a PDF resume • Max 10MB • Text-based PDFs only
                   </p>
                 </div>
               </form>
@@ -839,7 +806,7 @@ export default function ResumeUpload({ companies = [] }) {
                   You've searched the web today. Results shown below.
                 </p>
               </div>
-              {renderJobTable(webResults, webShowingCount, "web")}
+              {renderJobTable(webResults, "web")}
             </div>
           )}
 
@@ -854,8 +821,8 @@ export default function ResumeUpload({ companies = [] }) {
                     onDone={() => setShowLoader(false)}
                   />
                 )}
-                {webResults.length > 0 &&
-                  renderJobTable(webResults, webShowingCount, "web")}
+                {(webResults.length > 0 || errorMessage) &&
+                  renderJobTable(webResults, "web")}
               </div>
             )}
         </TabsContent>

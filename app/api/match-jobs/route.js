@@ -54,49 +54,84 @@ const AI_MODELS = [
   },
 ];
 
-async function callAIWithFallback(prompt, temperature = 0.2, maxTokens = 300) {
+async function callAIWithFallback(
+  prompt,
+  temperature = 0.2,
+  maxTokens = 300,
+  retries = 3,
+) {
   for (const modelConfig of AI_MODELS) {
-    try {
-      console.log(`Trying ${modelConfig.name}...`);
+    for (let attempt = 0; attempt < retries; attempt++) {
+      try {
+        const result = await streamText({
+          model: modelConfig.provider(modelConfig.model),
+          prompt: prompt,
+          temperature: temperature,
+          maxTokens: Math.min(maxTokens, modelConfig.maxTokens),
+        });
 
-      const result = await streamText({
-        model: modelConfig.provider(modelConfig.model),
-        prompt: prompt,
-        temperature: temperature,
-        maxTokens: Math.min(maxTokens, modelConfig.maxTokens),
-      });
+        let fullText = "";
+        const timeout = setTimeout(() => {
+          throw new Error("AI response timeout");
+        }, 30000);
 
-      let fullText = "";
-      for await (const chunk of result.textStream) {
-        fullText += chunk;
+        for await (const chunk of result.textStream) {
+          fullText += chunk;
+        }
+
+        clearTimeout(timeout);
+
+        if (fullText.trim().length < 10) {
+          throw new Error("Empty response");
+        }
+
+        return fullText;
+      } catch (error) {
+        if (attempt === retries - 1) {
+          console.error(
+            `${modelConfig.name} failed after ${retries} attempts:`,
+            error.message,
+          );
+        }
+        await new Promise((resolve) =>
+          setTimeout(resolve, 1000 * (attempt + 1)),
+        );
       }
-
-      if (fullText.trim().length < 20) {
-        throw new Error("Empty or invalid response from model");
-      }
-
-      console.log(`✓ Success with ${modelConfig.name}`);
-      return fullText;
-    } catch (error) {
-      console.error(`✗ ${modelConfig.name} failed:`, error.message);
-      continue;
     }
   }
 
-  throw new Error("All AI models failed");
+  throw new Error("All AI models failed after multiple retries");
 }
 
 async function extractTextFromPDF(buffer) {
   return new Promise((resolve, reject) => {
     const pdfParser = new PDFParser(null, 1);
+
+    const timeout = setTimeout(() => {
+      reject(new Error("PDF parsing timeout"));
+    }, 30000);
+
     pdfParser.on("pdfParser_dataError", (errData) => {
-      reject(new Error(errData.parserError));
+      clearTimeout(timeout);
+      reject(new Error("Invalid PDF file"));
     });
+
     pdfParser.on("pdfParser_dataReady", () => {
+      clearTimeout(timeout);
       const text = pdfParser.getRawTextContent();
-      resolve(text);
+      if (!text || text.trim().length === 0) {
+        reject(new Error("No text found in PDF"));
+      } else {
+        resolve(text);
+      }
     });
-    pdfParser.parseBuffer(buffer);
+
+    try {
+      pdfParser.parseBuffer(buffer);
+    } catch (error) {
+      clearTimeout(timeout);
+      reject(new Error("Failed to parse PDF"));
+    }
   });
 }
 
@@ -104,534 +139,480 @@ async function extractSkillsAndExperienceFromResume(resumeText) {
   try {
     const truncatedResume = resumeText.substring(0, 6000);
 
-    const prompt = `Analyze this resume and extract key information:
+    const prompt = `Extract information from this resume. Return ONLY valid JSON (no markdown, no backticks, no extra text):
 
 Resume:
 ${truncatedResume}
 
-Extract and return ONLY valid JSON in this exact format (no markdown, no backticks):
-{
-  "skills": ["skill1", "skill2", "skill3", "skill4", "skill5"],
-  "experience": "X years",
-  "role": "Job Title",
-  "industry": "Industry Name"
-}`;
+Return format:
+{"skills":["skill1","skill2","skill3"],"experience":"X years","role":"Job Title","industry":"Industry"}
 
-    const fullText = await callAIWithFallback(prompt, 0.2, 300);
+If information is missing, use empty string or empty array.`;
 
-    const cleanedText = fullText
-      .replace(/```json/g, "")
-      .replace(/```/g, "")
-      .trim();
+    const fullText = await callAIWithFallback(prompt, 0.1, 400);
+    const cleanedText = fullText.replace(/```json|```|`/g, "").trim();
 
     const jsonMatch = cleanedText.match(/\{[\s\S]*\}/);
     if (jsonMatch) {
       try {
         const parsed = JSON.parse(jsonMatch[0]);
         return {
-          skills: Array.isArray(parsed.skills) ? parsed.skills.slice(0, 7) : [],
-          experience: parsed.experience || "",
-          role: parsed.role || "",
-          industry: parsed.industry || "",
+          skills: Array.isArray(parsed.skills)
+            ? parsed.skills.filter((s) => s).slice(0, 7)
+            : ["General"],
+          experience: parsed.experience || "0-2 years",
+          role: parsed.role || "Professional",
+          industry: parsed.industry || "Technology",
         };
       } catch (e) {
-        console.error("JSON parse error:", e);
-        return { skills: [], experience: "", role: "", industry: "" };
+        console.error("JSON parse failed:", e);
       }
     }
 
-    return { skills: [], experience: "", role: "", industry: "" };
+    return {
+      skills: ["General Skills"],
+      experience: "0-2 years",
+      role: "Professional",
+      industry: "Technology",
+    };
   } catch (error) {
-    console.error("Error extracting skills:", error);
-    return { skills: [], experience: "", role: "", industry: "" };
+    console.error("Resume extraction failed:", error);
+    return {
+      skills: ["General Skills"],
+      experience: "0-2 years",
+      role: "Professional",
+      industry: "Technology",
+    };
   }
 }
 
 function detectATSFromURL(url) {
   const lowerUrl = url.toLowerCase();
 
-  if (lowerUrl.includes("jobs.ashbyhq.com")) {
-    const name = url.split("/").filter(Boolean).pop();
-    return { ats: "ashby", name };
+  if (
+    lowerUrl.includes("jobs.ashbyhq.com") ||
+    lowerUrl.includes("ashbyhq.com")
+  ) {
+    const match = url.match(/ashbyhq\.com\/([a-zA-Z0-9-_]+)/);
+    return match ? { ats: "ashby", name: match[1] } : null;
   }
-  if (lowerUrl.includes("boards.greenhouse.io")) {
-    const name = url.split("/").filter(Boolean).pop();
-    return { ats: "greenhouse", name };
+  if (
+    lowerUrl.includes("boards.greenhouse.io") ||
+    lowerUrl.includes("greenhouse.io")
+  ) {
+    const match = url.match(/greenhouse\.io\/([a-zA-Z0-9-_]+)/);
+    return match ? { ats: "greenhouse", name: match[1] } : null;
   }
-  if (lowerUrl.includes("jobs.lever.co")) {
-    const name = url.split("/").filter(Boolean).pop();
-    return { ats: "lever", name };
+  if (lowerUrl.includes("jobs.lever.co") || lowerUrl.includes("lever.co")) {
+    const match = url.match(/lever\.co\/([a-zA-Z0-9-_]+)/);
+    return match ? { ats: "lever", name: match[1] } : null;
   }
-  if (lowerUrl.includes("apply.workable.com")) {
-    const match = url.match(/apply\.workable\.com\/([^\/]+)/);
+  if (
+    lowerUrl.includes("apply.workable.com") ||
+    lowerUrl.includes("workable.com")
+  ) {
+    const match = url.match(/workable\.com\/([a-zA-Z0-9-_]+)/);
     return match ? { ats: "workable", name: match[1] } : null;
   }
 
   return null;
 }
 
-async function detectATSFromHTML(html) {
-  const ashbyMatch = html.match(/jobs\.ashbyhq\.com\/([a-zA-Z0-9-]+)/);
-  if (ashbyMatch) return { ats: "ashby", name: ashbyMatch[1] };
+async function fetchWithTimeout(url, options = {}, timeout = 8000) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeout);
 
-  const ghMatch = html.match(/boards\.greenhouse\.io\/([a-zA-Z0-9-]+)/);
-  if (ghMatch) return { ats: "greenhouse", name: ghMatch[1] };
-
-  const leverMatch = html.match(/jobs\.lever\.co\/([a-zA-Z0-9-]+)/);
-  if (leverMatch) return { ats: "lever", name: leverMatch[1] };
-
-  const workableMatch = html.match(/apply\.workable\.com\/([a-zA-Z0-9-]+)/);
-  if (workableMatch) return { ats: "workable", name: workableMatch[1] };
-
-  return null;
-}
-
-async function tryATSVariations(url) {
-  const urlObj = new URL(url);
-  const domain = urlObj.hostname.replace(/^www\./, "");
-  const companyFromDomain = domain.split(".")[0];
-
-  const variations = [
-    companyFromDomain,
-    companyFromDomain.toLowerCase(),
-    companyFromDomain.charAt(0).toUpperCase() + companyFromDomain.slice(1),
-  ];
-
-  for (const variant of variations) {
-    try {
-      const ghUrl = `https://api.greenhouse.io/v1/boards/${variant}/jobs?content=true`;
-      const ghRes = await fetch(ghUrl);
-      if (ghRes.ok) {
-        const data = await ghRes.json();
-        if (data.jobs && data.jobs.length > 0) {
-          console.log(`Found Greenhouse: ${variant}`);
-          return { ats: "greenhouse", name: variant };
-        }
-      }
-    } catch (e) {}
-
-    try {
-      const ashbyUrl = `https://api.ashbyhq.com/posting-api/job-board/${variant}`;
-      const ashbyRes = await fetch(ashbyUrl);
-      if (ashbyRes.ok) {
-        const data = await ashbyRes.json();
-        if (data.jobs && data.jobs.length > 0) {
-          console.log(`Found Ashby: ${variant}`);
-          return { ats: "ashby", name: variant };
-        }
-      }
-    } catch (e) {}
-
-    try {
-      const leverUrl = `https://api.lever.co/v0/postings/${variant}`;
-      const leverRes = await fetch(leverUrl);
-      if (leverRes.ok) {
-        const data = await leverRes.json();
-        if (Array.isArray(data) && data.length > 0) {
-          console.log(`Found Lever: ${variant}`);
-          return { ats: "lever", name: variant };
-        }
-      }
-    } catch (e) {}
-  }
-
-  return null;
-}
-
-async function fetchJobsFromATS(ats, name, careersUrl, companyName) {
   try {
-    if (ats === "greenhouse") {
-      const url = `https://api.greenhouse.io/v1/boards/${name}/jobs?content=true`;
-      const res = await fetch(url);
-      if (!res.ok) return [];
+    const response = await fetch(url, {
+      ...options,
+      signal: controller.signal,
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        ...options.headers,
+      },
+    });
+    clearTimeout(timeoutId);
+    return response;
+  } catch (error) {
+    clearTimeout(timeoutId);
+    throw error;
+  }
+}
 
-      const data = await res.json();
-      return (data.jobs || []).map((job) => ({
-        title: job.title,
+async function fetchJobsFromATS(ats, name, careersUrl) {
+  try {
+    let url = "";
+
+    if (ats === "greenhouse") {
+      url = `https://api.greenhouse.io/v1/boards/${name}/jobs?content=true`;
+    } else if (ats === "ashby") {
+      url = `https://api.ashbyhq.com/posting-api/job-board/${name}`;
+    } else if (ats === "lever") {
+      url = `https://api.lever.co/v0/postings/${name}`;
+    } else if (ats === "workable") {
+      url = `https://apply.workable.com/api/v1/accounts/${name}/jobs`;
+    } else {
+      return [];
+    }
+
+    const res = await fetchWithTimeout(url, {}, 10000);
+
+    if (!res.ok) return [];
+
+    const data = await res.json();
+
+    if (ats === "greenhouse") {
+      return (data.jobs || []).slice(0, 15).map((job) => ({
+        title: job.title || "Position Available",
         link: job.absolute_url || careersUrl,
-        location: job.location?.name || "",
-        description: job.content || "",
+        location: job.location?.name || "Remote",
       }));
     }
 
     if (ats === "ashby") {
-      const url = `https://api.ashbyhq.com/posting-api/job-board/${name}`;
-      const res = await fetch(url);
-      if (!res.ok) return [];
-
-      const data = await res.json();
-      return (data.jobs || []).map((job) => ({
-        title: job.title,
+      return (data.jobs || []).slice(0, 15).map((job) => ({
+        title: job.title || "Position Available",
         link: job.jobUrl || careersUrl,
-        location: job.location || "",
-        description: job.description || "",
+        location: job.location || "Remote",
       }));
     }
 
     if (ats === "lever") {
-      const url = `https://api.lever.co/v0/postings/${name}`;
-      const res = await fetch(url);
-      if (!res.ok) return [];
-
-      const data = await res.json();
       if (!Array.isArray(data)) return [];
-
-      return data.map((job) => ({
-        title: job.text,
+      return data.slice(0, 15).map((job) => ({
+        title: job.text || "Position Available",
         link: job.hostedUrl || careersUrl,
-        location: job.categories?.location || "",
-        description: job.description || "",
+        location: job.categories?.location || "Remote",
       }));
     }
 
     if (ats === "workable") {
-      const url = `https://apply.workable.com/api/v1/accounts/${name}/jobs`;
-      const res = await fetch(url);
-      if (!res.ok) return [];
-
-      const data = await res.json();
-      return (data.results || []).map((job) => ({
-        title: job.title,
+      return (data.results || []).slice(0, 15).map((job) => ({
+        title: job.title || "Position Available",
         link: job.url || careersUrl,
-        location: job.location?.city || "",
-        description: job.description || "",
+        location: job.location?.city || "Remote",
       }));
     }
 
     return [];
   } catch (error) {
-    console.error(`Error fetching from ${ats}:`, error.message);
+    console.error(`ATS fetch failed for ${ats}:`, error.message);
     return [];
   }
 }
 
+async function tryATSVariations(url) {
+  try {
+    const urlObj = new URL(url);
+    const domain = urlObj.hostname.replace(/^www\./, "");
+    const companyFromDomain = domain.split(".")[0];
+
+    const variations = [
+      companyFromDomain,
+      companyFromDomain.toLowerCase(),
+      companyFromDomain.charAt(0).toUpperCase() +
+        companyFromDomain.slice(1).toLowerCase(),
+    ];
+
+    for (const variant of variations) {
+      try {
+        const ghUrl = `https://api.greenhouse.io/v1/boards/${variant}/jobs`;
+        const ghRes = await fetchWithTimeout(ghUrl, {}, 5000);
+        if (ghRes.ok) {
+          const data = await ghRes.json();
+          if (data.jobs && data.jobs.length > 0) {
+            return { ats: "greenhouse", name: variant };
+          }
+        }
+      } catch {}
+
+      try {
+        const ashbyUrl = `https://api.ashbyhq.com/posting-api/job-board/${variant}`;
+        const ashbyRes = await fetchWithTimeout(ashbyUrl, {}, 5000);
+        if (ashbyRes.ok) {
+          const data = await ashbyRes.json();
+          if (data.jobs && data.jobs.length > 0) {
+            return { ats: "ashby", name: variant };
+          }
+        }
+      } catch {}
+
+      try {
+        const leverUrl = `https://api.lever.co/v0/postings/${variant}`;
+        const leverRes = await fetchWithTimeout(leverUrl, {}, 5000);
+        if (leverRes.ok) {
+          const data = await leverRes.json();
+          if (Array.isArray(data) && data.length > 0) {
+            return { ats: "lever", name: variant };
+          }
+        }
+      } catch {}
+    }
+  } catch (error) {
+    console.error("ATS variation detection failed:", error);
+  }
+
+  return null;
+}
+
 async function extractJobsFromCareersPage(careersUrl, companyName) {
   try {
-    console.log(`Extracting jobs from: ${careersUrl}`);
-
     let detected = detectATSFromURL(careersUrl);
 
     if (!detected) {
-      const response = await fetch(careersUrl, {
-        headers: {
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-        },
-        signal: AbortSignal.timeout(10000),
-      });
+      try {
+        const response = await fetchWithTimeout(careersUrl, {}, 8000);
 
-      if (!response.ok) {
-        console.log(`Failed to fetch ${careersUrl}: ${response.status}`);
-        return [];
+        if (response.ok) {
+          const html = await response.text();
+
+          const ashbyMatch = html.match(/ashbyhq\.com\/([a-zA-Z0-9-_]+)/);
+          if (ashbyMatch) detected = { ats: "ashby", name: ashbyMatch[1] };
+
+          if (!detected) {
+            const ghMatch = html.match(/greenhouse\.io\/([a-zA-Z0-9-_]+)/);
+            if (ghMatch) detected = { ats: "greenhouse", name: ghMatch[1] };
+          }
+
+          if (!detected) {
+            const leverMatch = html.match(/lever\.co\/([a-zA-Z0-9-_]+)/);
+            if (leverMatch) detected = { ats: "lever", name: leverMatch[1] };
+          }
+
+          if (!detected) {
+            const workableMatch = html.match(/workable\.com\/([a-zA-Z0-9-_]+)/);
+            if (workableMatch)
+              detected = { ats: "workable", name: workableMatch[1] };
+          }
+        }
+      } catch (error) {
+        console.error(
+          `Failed to fetch careers page for ${companyName}:`,
+          error.message,
+        );
       }
 
-      const html = await response.text();
-      detected = await detectATSFromHTML(html);
-
       if (!detected) {
-        console.log("No ATS detected, trying variations...");
         detected = await tryATSVariations(careersUrl);
       }
     }
 
     if (!detected) {
-      console.log(`No ATS found for ${companyName}`);
       return [];
     }
-
-    console.log(`Detected ATS: ${detected.ats} - ${detected.name}`);
 
     const jobs = await fetchJobsFromATS(
       detected.ats,
       detected.name,
       careersUrl,
-      companyName,
     );
-
-    console.log(`Found ${jobs.length} jobs for ${companyName}`);
     return jobs;
   } catch (error) {
-    console.error(`Error extracting jobs from ${careersUrl}:`, error.message);
+    console.error(`Job extraction failed for ${companyName}:`, error.message);
     return [];
   }
 }
 
 async function findCareersPage(companyWebsite, companyName) {
   try {
-    const possiblePaths = [
-      "/careers",
-      "/jobs",
-      "/job-openings",
-      "/join-us",
-      "/work-with-us",
-      "/about/careers",
-      "/company/careers",
-      "/team/careers",
-    ];
-
     const urlObj = new URL(companyWebsite);
     const baseDomain = `${urlObj.protocol}//${urlObj.hostname}`;
+
+    const possiblePaths = ["/careers", "/jobs", "/join-us", "/work-with-us"];
 
     for (const path of possiblePaths) {
       try {
         const testUrl = baseDomain + path;
-        const response = await fetch(testUrl, {
-          method: "HEAD",
-          redirect: "follow",
-          signal: AbortSignal.timeout(5000),
-        });
+        const response = await fetchWithTimeout(
+          testUrl,
+          { method: "HEAD" },
+          4000,
+        );
         if (response.ok) {
-          console.log(`Found careers page: ${testUrl}`);
           return testUrl;
         }
-      } catch (e) {
-        continue;
-      }
-    }
-
-    const searchResult = await exa.searchAndContents(
-      `${companyName} careers jobs page`,
-      {
-        type: "neural",
-        numResults: 3,
-        includeDomains: [urlObj.hostname],
-      },
-    );
-
-    const careersResult = searchResult.results.find(
-      (r) =>
-        r.url.toLowerCase().includes("career") ||
-        r.url.toLowerCase().includes("jobs") ||
-        r.title.toLowerCase().includes("career"),
-    );
-
-    if (careersResult) {
-      console.log(`Found via Exa: ${careersResult.url}`);
-      return careersResult.url;
+      } catch {}
     }
 
     return baseDomain + "/careers";
   } catch (error) {
-    console.error("Error finding careers page:", error.message);
-    const urlObj = new URL(companyWebsite);
-    return `${urlObj.protocol}//${urlObj.hostname}/careers`;
+    try {
+      const urlObj = new URL(companyWebsite);
+      return `${urlObj.protocol}//${urlObj.hostname}/careers`;
+    } catch {
+      return companyWebsite;
+    }
+  }
+}
+
+async function scrapeYCCompanies(resumeData) {
+  try {
+    const { skills, role } = resumeData;
+    const topSkills = skills.slice(0, 3).join(" ");
+    const searchQuery = `${role} ${topSkills} developer engineer site:ycombinator.com/companies`;
+
+    const ycSearchResults = await exa.searchAndContents(searchQuery, {
+      type: "keyword",
+      numResults: 20,
+      text: { maxCharacters: 1500 },
+      includeDomains: ["ycombinator.com"],
+      useAutoprompt: false,
+    });
+
+    const companies = [];
+
+    for (const result of ycSearchResults.results.slice(0, 15)) {
+      try {
+        const extractPrompt = `Extract company name and website from this text. Return ONLY JSON (no markdown):
+{"name":"CompanyName","website":"https://company.com"}
+
+Text: ${(result.text || result.title).substring(0, 500)}`;
+
+        const extracted = await callAIWithFallback(extractPrompt, 0.1, 100);
+        const cleaned = extracted.replace(/```json|```|`/g, "").trim();
+
+        const jsonMatch = cleaned.match(/\{[\s\S]*?\}/);
+        if (jsonMatch) {
+          const company = JSON.parse(jsonMatch[0]);
+          if (
+            company?.name &&
+            company?.website &&
+            company.website.startsWith("http")
+          ) {
+            companies.push({
+              name: company.name,
+              website: company.website,
+              source: "yc",
+            });
+          }
+        }
+      } catch {
+        continue;
+      }
+    }
+
+    return companies;
+  } catch (error) {
+    console.error("YC scraping failed:", error);
+    return [];
+  }
+}
+
+async function searchTwitterJobs(resumeData) {
+  try {
+    const { skills, role } = resumeData;
+    const topSkills = skills.slice(0, 3).join(" OR ");
+    const searchQuery = `${role} (${topSkills}) hiring jobs (site:x.com OR site:twitter.com)`;
+
+    const xJobsResults = await exa.searchAndContents(searchQuery, {
+      type: "keyword",
+      numResults: 15,
+      text: { maxCharacters: 1200 },
+      includeDomains: ["x.com", "twitter.com"],
+      useAutoprompt: false,
+    });
+
+    const companies = [];
+
+    for (const result of xJobsResults.results.slice(0, 10)) {
+      try {
+        const extractPrompt = `Extract company name and website from job posting. Return ONLY JSON (no markdown):
+{"name":"CompanyName","website":"https://company.com"}
+
+Text: ${(result.text || result.title).substring(0, 500)}`;
+
+        const extracted = await callAIWithFallback(extractPrompt, 0.1, 100);
+        const cleaned = extracted.replace(/```json|```|`/g, "").trim();
+
+        const jsonMatch = cleaned.match(/\{[\s\S]*?\}/);
+        if (jsonMatch) {
+          const company = JSON.parse(jsonMatch[0]);
+          if (
+            company?.name &&
+            company?.website &&
+            company.website.startsWith("http")
+          ) {
+            companies.push({
+              name: company.name,
+              website: company.website,
+              source: "twitter",
+            });
+          }
+        }
+      } catch {
+        continue;
+      }
+    }
+
+    return companies;
+  } catch (error) {
+    console.error("Twitter search failed:", error);
+    return [];
   }
 }
 
 async function searchWebJobs(resumeData) {
   try {
-    const { skills, role, industry } = resumeData;
-    const skillsQuery = skills.length > 0 ? skills.slice(0, 3).join(" ") : "";
-    const roleQuery = role || "professional";
+    const allCompanies = [];
 
-    const query =
-      `${roleQuery} ${skillsQuery} Y Combinator startup product careers hiring`.trim();
+    const [ycCompanies, twitterCompanies] = await Promise.allSettled([
+      scrapeYCCompanies(resumeData),
+      searchTwitterJobs(resumeData),
+    ]);
 
-    console.log(`Searching web with query: ${query}`);
+    if (ycCompanies.status === "fulfilled")
+      allCompanies.push(...ycCompanies.value);
+    if (twitterCompanies.status === "fulfilled")
+      allCompanies.push(...twitterCompanies.value);
 
-    const result = await exa.searchAndContents(query, {
-      type: "neural",
-      numResults: 30,
-      text: { maxCharacters: 1500 },
-      useAutoprompt: true,
-    });
+    if (allCompanies.length === 0) return [];
 
-    const excludedDomains = [
-      "naukri.com",
-      "indeed.com",
-      "linkedin.com",
-      "glassdoor.com",
-      "monster.com",
-      "shine.com",
-      "timesjobs.com",
-      "foundit.in",
-      "instahyre.com",
-      "jobstreet.com",
-      "recruit.net",
-      "careerbuilder.com",
-      "simplyhired.com",
-      "ziprecruiter.com",
-      "angel.co",
-      "wellfound.com",
-      "ycombinator.com/jobs",
-      "workatastartup.com",
-    ];
+    const uniqueCompanies = [];
+    const seenDomains = new Set();
 
-    const ycKeywords = [
-      "y combinator",
-      "yc ",
-      "yc-backed",
-      "yc funded",
-      "yc startup",
-      "yc portfolio",
-      "yc alum",
-      "yc company",
-      "yc s",
-      "yc w",
-    ];
-
-    const productKeywords = [
-      "product",
-      "saas",
-      "software",
-      "app",
-      "platform",
-      "tool",
-      "api",
-      "b2b",
-      "b2c",
-      "tech",
-    ];
-
-    const filteredResults = result.results.filter((job) => {
-      const url = job.url.toLowerCase();
-      const title = job.title.toLowerCase();
-      const text = (job.text || "").toLowerCase();
-      const combinedContent = `${title} ${text}`;
-
-      const isExcludedDomain = excludedDomains.some((domain) =>
-        url.includes(domain),
-      );
-      if (isExcludedDomain) return false;
-
-      const isYCRelated = ycKeywords.some((keyword) =>
-        combinedContent.includes(keyword),
-      );
-
-      const isProductBased = productKeywords.some((keyword) =>
-        combinedContent.includes(keyword),
-      );
-
-      const isCareerPage =
-        url.includes("careers") ||
-        url.includes("/jobs") ||
-        url.includes("job-openings") ||
-        url.includes("opportunities") ||
-        url.includes("join-us") ||
-        url.includes("work-with-us");
-
-      const hasJobKeywords =
-        title.includes("job") ||
-        title.includes("career") ||
-        title.includes("hiring") ||
-        title.includes("opening") ||
-        title.includes("position") ||
-        title.includes("role");
-
-      return (
-        (isCareerPage || hasJobKeywords) && (isYCRelated || isProductBased)
-      );
-    });
-
-    console.log(`Found ${filteredResults.length} YC/product companies`);
+    for (const company of allCompanies) {
+      try {
+        const domain = new URL(company.website).hostname.replace(/^www\./, "");
+        if (!seenDomains.has(domain)) {
+          seenDomains.add(domain);
+          uniqueCompanies.push(company);
+        }
+      } catch {}
+    }
 
     const companiesWithJobs = [];
-    const batchSize = 5;
+    const processLimit = Math.min(uniqueCompanies.length, 15);
 
-    for (let i = 0; i < filteredResults.length; i += batchSize) {
-      const batch = filteredResults.slice(i, i + batchSize);
-      const batchResults = await Promise.all(
-        batch.map(async (job) => {
-          try {
-            const companyName = extractCompanyName(job.title, job.url);
-            const careersUrl = await findCareersPage(job.url, companyName);
-            const actualJobs = await extractJobsFromCareersPage(
-              careersUrl,
-              companyName,
-            );
+    for (let i = 0; i < processLimit; i++) {
+      const company = uniqueCompanies[i];
 
-            if (actualJobs.length > 0) {
-              const text = (job.text || "").toLowerCase();
-              const isYC = ycKeywords.some((keyword) => text.includes(keyword));
+      try {
+        const careersUrl = await findCareersPage(company.website, company.name);
+        const jobs = await extractJobsFromCareersPage(careersUrl, company.name);
 
-              return {
-                company_name: companyName,
-                careers_url: careersUrl,
-                jobs: actualJobs,
-                content: job.text || job.title,
-                source: "web",
-                priority: isYC ? 1 : 2,
-              };
-            }
-            return null;
-          } catch (error) {
-            console.error(`Error processing ${job.url}:`, error.message);
-            return null;
-          }
-        }),
-      );
+        if (jobs.length > 0) {
+          companiesWithJobs.push({
+            company_name: company.name,
+            careers_url: careersUrl,
+            jobs: jobs,
+            priority: company.source === "yc" ? 1 : 2,
+          });
+        }
 
-      companiesWithJobs.push(...batchResults.filter((c) => c !== null));
-
-      if (companiesWithJobs.length >= 15) break;
+        if (companiesWithJobs.length >= 12) break;
+      } catch (error) {
+        console.error(`Failed to process ${company.name}:`, error.message);
+      }
     }
 
     companiesWithJobs.sort((a, b) => a.priority - b.priority);
 
-    console.log(`Total companies with jobs: ${companiesWithJobs.length}`);
     return companiesWithJobs;
   } catch (error) {
-    console.error("Web search error:", error);
+    console.error("Web search failed:", error);
     return [];
   }
-}
-
-function extractCompanyName(title, url) {
-  const lowerTitle = title.toLowerCase();
-  const lowerUrl = url.toLowerCase();
-
-  if (
-    lowerUrl.includes("ycombinator.com") ||
-    lowerUrl.includes("workatastartup.com")
-  ) {
-  }
-
-  let match = title.match(
-    /at\s+([A-Z][A-Za-z0-9\s&'.,-]+?)(?:\s*\(|$| - | is hiring)/i,
-  );
-  if (match && match[1]) {
-    const name = match[1].trim();
-    if (
-      name.length > 3 &&
-      name.length < 65 &&
-      !name.toLowerCase().includes("y combinator")
-    ) {
-      return name;
-    }
-  }
-
-  match = title.match(/^([A-Z][A-Za-z0-9\s&'.,-]+?)\s*\(YC/i);
-  if (match && match[1]) {
-    return match[1].trim();
-  }
-
-  match = title.match(/^([A-Z][A-Za-z0-9\s&'.,-]+?)\s+is hiring/i);
-  if (match && match[1]) {
-    return match[1].trim();
-  }
-
-  const titleMatch = title.match(/^(.+?)\s*[-:|]/);
-  if (titleMatch) {
-    let name = titleMatch[1].trim();
-    if (
-      name.length > 3 &&
-      name.length < 50 &&
-      !name.toLowerCase().includes("y combinator")
-    ) {
-      return name;
-    }
-  }
-
-  try {
-    const domain = new URL(url).hostname
-      .replace(/^www\./, "")
-      .replace(/^(careers|jobs)\./, "");
-    let name = domain.split(".")[0];
-    name = name.charAt(0).toUpperCase() + name.slice(1);
-    if (name.length > 3) return name;
-  } catch {}
-
-  return "Company";
 }
 
 async function fetchDatabaseJobs() {
@@ -641,54 +622,43 @@ async function fetchDatabaseJobs() {
       COMPANIES_COLLECTION_ID,
     );
 
-    console.log(
-      `Found ${companiesResponse.documents.length} companies in database`,
-    );
+    const processLimit = Math.min(companiesResponse.documents.length, 20);
+    const jobPromises = [];
 
-    const jobsWithContent = await Promise.all(
-      companiesResponse.documents.map(async (company) => {
-        try {
-          const careersUrl = company.careers_url;
-          const companyName = company.company_name;
+    for (let i = 0; i < processLimit; i++) {
+      const company = companiesResponse.documents[i];
 
-          console.log(`Fetching jobs from ${companyName}: ${careersUrl}`);
+      jobPromises.push(
+        (async () => {
+          try {
+            const jobs = await extractJobsFromCareersPage(
+              company.careers_url,
+              company.company_name,
+            );
 
-          const actualJobs = await extractJobsFromCareersPage(
-            careersUrl,
-            companyName,
-          );
-
-          if (actualJobs.length > 0) {
-            return {
-              company_name: companyName,
-              careers_url: careersUrl,
-              jobs: actualJobs,
-              content: actualJobs
-                .map((j) => `${j.title} - ${j.location}`)
-                .join(", "),
-              source: "database",
-            };
+            if (jobs.length > 0) {
+              return {
+                company_name: company.company_name,
+                careers_url: company.careers_url,
+                jobs: jobs,
+              };
+            }
+            return null;
+          } catch {
+            return null;
           }
+        })(),
+      );
+    }
 
-          return null;
-        } catch (error) {
-          console.error(
-            `Error processing ${company.company_name}:`,
-            error.message,
-          );
-          return null;
-        }
-      }),
-    );
-
-    const validJobs = jobsWithContent.filter(
-      (job) => job !== null && job.jobs.length > 0,
-    );
-    console.log(`Total companies with valid jobs: ${validJobs.length}`);
+    const results = await Promise.allSettled(jobPromises);
+    const validJobs = results
+      .filter((r) => r.status === "fulfilled" && r.value !== null)
+      .map((r) => r.value);
 
     return validJobs;
   } catch (error) {
-    console.error("Database fetch error:", error);
+    console.error("Database fetch failed:", error);
     return [];
   }
 }
@@ -696,13 +666,7 @@ async function fetchDatabaseJobs() {
 export async function POST(req) {
   try {
     const body = await req.json();
-    const {
-      fileId,
-      matchCount = 3,
-      searchMode = "database",
-      cachedWebJobs,
-      cachedResumeData,
-    } = body;
+    const { fileId, searchMode = "database" } = body;
 
     if (!fileId) {
       return NextResponse.json(
@@ -711,156 +675,156 @@ export async function POST(req) {
       );
     }
 
-    const requestedMatches = Math.min(Math.max(matchCount, 3), 10);
-
-    let resumeData;
     let resumeText;
-
-    if (cachedResumeData) {
-      console.log("Using cached resume analysis");
-      resumeData = cachedResumeData;
-      resumeText = "";
-    } else {
-      console.log("Extracting resume text...");
+    try {
       const fileUrl = storage.getFileView(BUCKET_ID, fileId);
-      const fileResponse = await fetch(fileUrl);
+      const fileResponse = await fetchWithTimeout(fileUrl, {}, 15000);
+
+      if (!fileResponse.ok) {
+        throw new Error("Failed to download resume file");
+      }
+
       const arrayBuffer = await fileResponse.arrayBuffer();
       const buffer = Buffer.from(arrayBuffer);
       resumeText = await extractTextFromPDF(buffer);
 
       if (!resumeText || resumeText.trim().length === 0) {
-        return NextResponse.json(
-          { error: "Could not extract text from PDF" },
-          { status: 400 },
-        );
+        throw new Error("No text content found in resume");
       }
+    } catch (error) {
+      console.error("Resume download/parse error:", error);
+      return NextResponse.json(
+        {
+          error:
+            "Failed to process resume. Please upload a valid PDF with text content.",
+        },
+        { status: 400 },
+      );
+    }
 
-      console.log(`Resume text extracted: ${resumeText.length} characters`);
-
-      console.log("Analyzing resume...");
+    let resumeData;
+    try {
       resumeData = await extractSkillsAndExperienceFromResume(resumeText);
-      console.log("Resume analysis:", resumeData);
+    } catch (error) {
+      console.error("Resume analysis error:", error);
+      resumeData = {
+        skills: ["General Skills"],
+        experience: "0-2 years",
+        role: "Professional",
+        industry: "Technology",
+      };
     }
 
     let validJobs = [];
 
-    if (searchMode === "database") {
-      console.log("Fetching jobs from database...");
-      validJobs = await fetchDatabaseJobs();
-    } else if (searchMode === "web") {
-      if (cachedWebJobs && cachedWebJobs.length > 0) {
-        console.log("Using cached web jobs");
-        validJobs = cachedWebJobs;
-      } else {
-        console.log("Searching web for jobs...");
+    try {
+      if (searchMode === "database") {
+        validJobs = await fetchDatabaseJobs();
+      } else if (searchMode === "web") {
         validJobs = await searchWebJobs(resumeData);
       }
+    } catch (error) {
+      console.error("Job fetch error:", error);
+      return NextResponse.json(
+        { error: "Failed to fetch jobs. Please try again." },
+        { status: 500 },
+      );
     }
 
     if (validJobs.length === 0) {
       return NextResponse.json(
         {
           error:
-            searchMode === "web"
-              ? "No matching YC/product companies found. Try database search."
-              : "No job listings found in database.",
+            "No job listings found. Please try again later or switch search mode.",
         },
         { status: 404 },
       );
     }
 
-    console.log(`Found ${validJobs.length} companies with jobs`);
+    const seen = new Set();
+    const uniqueFlattenedJobs = [];
 
-    const flattenedJobs = validJobs.flatMap((company) =>
-      company.jobs.map((job) => ({
-        company_name: company.company_name,
-        job_title: job.title,
-        apply_link: job.link,
-        location: job.location || "",
-        careers_url: company.careers_url,
-      })),
-    );
+    for (const company of validJobs) {
+      for (const job of company.jobs) {
+        const normalizedTitle = job.title.replace(/\s+/g, " ").trim();
+        const normalizedCompany = company.company_name.trim();
+        const key = `${normalizedCompany}|||${normalizedTitle}`.toLowerCase();
 
-    console.log(`Total job openings: ${flattenedJobs.length}`);
+        if (!seen.has(key)) {
+          seen.add(key);
+          uniqueFlattenedJobs.push({
+            company_name: normalizedCompany,
+            job_title: normalizedTitle,
+            location: job.location || "Remote",
+            careers_url: job.link || company.careers_url,
+          });
+        }
+      }
+    }
 
-    const skillsInfo =
-      resumeData.skills.length > 0
-        ? `Skills: ${resumeData.skills.join(", ")}\n`
-        : "";
-    const roleInfo = resumeData.role ? `Role: ${resumeData.role}\n` : "";
-    const experienceInfo = resumeData.experience
-      ? `Experience: ${resumeData.experience}\n`
-      : "";
+    const jobsToInclude = uniqueFlattenedJobs.slice(0, 30);
 
-    const jobsToInclude = flattenedJobs.slice(0, 50);
+    if (jobsToInclude.length === 0) {
+      return NextResponse.json(
+        { error: "No unique relevant jobs found." },
+        { status: 404 },
+      );
+    }
 
-    const prompt = `You are an expert technical recruiter who matches candidates to YC-backed and product/tech startups.
+    const prompt = `You are a job matching expert. Match this ${resumeData.role} candidate to ONLY relevant jobs that match their skills.
 
-**Candidate:**
-${skillsInfo}${roleInfo}${experienceInfo}
+CANDIDATE PROFILE:
+Role: ${resumeData.role}
+Skills: ${resumeData.skills.join(", ")}
+Experience: ${resumeData.experience}
 
-**Available Jobs (use ONLY these exact entries):**
+AVAILABLE JOBS:
 ${jobsToInclude
   .map(
     (job, idx) =>
-      `${idx + 1}. COMPANY: ${job.company_name}
-   JOB TITLE: ${job.job_title}
-   LOCATION: ${job.location || "Remote / Not specified"}
-   CAREERS URL: ${job.careers_url}`,
+      `ID: ${idx} | ${job.company_name} | ${job.job_title} | Location: ${job.location} | Apply: ${job.careers_url}`,
   )
-  .join("\n\n")}
+  .join("\n")}
 
-**Instructions:**
-Rank the best ${requestedMatches} matches (only include scores ≥60%).
+STRICT MATCHING RULES:
+1. NO IRRELEVANT JOBS: DO NOT return any job that scores below 65%.
+2. NO 0% SCORES: If a job does not match the candidate's core role (${resumeData.role}), REJECT IT COMPLETELY.
+3. QUALITY OVER QUANTITY: Return ONLY the top high-quality matches. If only 2 jobs match well, return ONLY 2 matches. NEVER return 10 if they are bad.
+4. NO DUPLICATES: Never list the same job twice.
+5. NO markdown, NO code blocks, NO extra text.
 
-Rank jobs by:
-1. Skills Match (40%)
-2. Experience Match (30%)
-3. Role Relevance (20%)
-4. Career Growth Potential (10%)
+Return matches in this EXACT format:
 
-**Output EXACTLY in this format. Nothing else. No markdown, no extra text:**
-
-1. Company Name - Exact Job Title
-Score: 87%
-Why: Strong match on Next.js, TypeScript and product engineering experience
-Apply: https://company.com/careers
-
-2. ...
-
-**Strict Rules:**
-- Use the EXACT company name and EXACT job title from the list above
-- "Why" must be one clear, helpful sentence (10-18 words)
-- Always use the CAREERS URL (never individual job links)
-- Never output "Y Combinator" as the company name
-- Only output jobs with 60%+ score
-- If none qualify, say "No strong matches found"`;
-
-    console.log("Matching jobs with resume...");
+1. CompanyName - JobTitle
+Score: 88%
+Why: [Reason under 12 words]
+Apply: URL`;
 
     let finalStream = null;
 
     for (const modelConfig of AI_MODELS) {
       try {
-        console.log(`Trying ${modelConfig.name} for final matching...`);
-
         const result = await streamText({
           model: modelConfig.provider(modelConfig.model),
           prompt: prompt,
-          temperature: 0.3,
-          maxTokens: Math.min(1000, modelConfig.maxTokens),
+          temperature: 0.1,
+          maxTokens: Math.min(1800, modelConfig.maxTokens),
         });
 
         let fullResponse = "";
+        const timeout = setTimeout(() => {
+          throw new Error("Response timeout");
+        }, 45000);
+
         for await (const chunk of result.textStream) {
           fullResponse += chunk;
         }
 
-        if (fullResponse.trim().length < 20) {
-          throw new Error("Empty or invalid response from model");
-        }
+        clearTimeout(timeout);
 
-        console.log(`✓ Success with ${modelConfig.name}`);
+        if (fullResponse.trim().length < 20) {
+          throw new Error("Response too short");
+        }
 
         const encoder = new TextEncoder();
         const readableStream = new ReadableStream({
@@ -873,40 +837,32 @@ Apply: https://company.com/careers
         finalStream = readableStream;
         break;
       } catch (error) {
-        console.error(`✗ ${modelConfig.name} failed:`, error.message);
+        console.error(`${modelConfig.name} matching failed:`, error.message);
         continue;
       }
     }
 
     if (finalStream) {
-      const headers = new Headers();
-      if (searchMode === "web" && !cachedWebJobs) {
-        headers.set(
-          "X-Cached-Jobs",
-          Buffer.from(JSON.stringify(validJobs)).toString("base64"),
-        );
-      }
-      if (!cachedResumeData) {
-        headers.set(
-          "X-Resume-Data",
-          Buffer.from(JSON.stringify(resumeData)).toString("base64"),
-        );
-      }
-
       return new Response(finalStream, {
         status: 200,
-        headers,
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Cache-Control": "no-cache",
+        },
       });
     }
 
     return NextResponse.json(
-      { error: "All AI models failed. Please try again later." },
-      { status: 500 },
+      {
+        error:
+          "Job matching service temporarily unavailable. Please try again.",
+      },
+      { status: 503 },
     );
   } catch (error) {
-    console.error("Error in POST handler:", error);
+    console.error("Unexpected error:", error);
     return NextResponse.json(
-      { error: `Failed to match jobs: ${error.message}` },
+      { error: "An unexpected error occurred. Please try again." },
       { status: 500 },
     );
   }
