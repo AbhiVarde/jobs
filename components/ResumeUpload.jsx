@@ -506,10 +506,10 @@ export default function ResumeUpload({ companies = [] }) {
 
             if (mode === "database") {
               setDatabaseResults(parsedResults);
-              setDatabaseShowingCount(nextStart + 10);
+              setDatabaseShowingCount(10);
             } else {
               setWebResults(parsedResults);
-              setWebShowingCount(nextStart + 10);
+              setWebShowingCount(10);
             }
 
             setAnalyzing(false);
@@ -552,6 +552,8 @@ export default function ResumeUpload({ companies = [] }) {
       return null;
     }
 
+    const canExpand = showingCount < 10 && results.length > showingCount;
+
     return (
       <>
         <div className="rounded-lg border bg-card overflow-hidden">
@@ -593,7 +595,8 @@ export default function ResumeUpload({ companies = [] }) {
             </TableBody>
           </Table>
         </div>
-        {!analyzing && showingCount < 30 && results.length >= showingCount && (
+
+        {canExpand && !analyzing && (
           <div className="flex justify-center pt-4">
             <Button
               onClick={() => handleSeeMore(mode)}
@@ -611,6 +614,7 @@ export default function ResumeUpload({ companies = [] }) {
             </Button>
           </div>
         )}
+
         <p className="text-xs text-muted-foreground text-center italic pt-4">
           AI-generated results may contain errors. Please verify before
           applying.
