@@ -77,13 +77,15 @@ export default function SubmitCompanyDialog({ onCompanyAdded }) {
             );
 
             if (result.status === "completed") {
-              let jobCount = 0;
-              try {
-                const response = JSON.parse(result.responseBody);
-                jobCount = response.job_count || 0;
-              } catch (parseError) {
-                console.error("Error parsing response:", parseError);
-              }
+              await new Promise((resolve) => setTimeout(resolve, 1000));
+
+              const updatedCompany = await databases.getDocument(
+                DATABASE_ID,
+                COMPANIES_COLLECTION_ID,
+                tempCompanyId,
+              );
+
+              const jobCount = updatedCompany.job_count || 0;
 
               if (jobCount === 0) {
                 await databases.deleteDocument(
