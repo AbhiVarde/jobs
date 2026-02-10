@@ -496,32 +496,44 @@ async function extractJobsFromCareersPage(careersUrl, companyName) {
 }
 
 async function findCareersPage(companyWebsite, companyName) {
-  const possiblePaths = ["/careers", "/jobs", "/join-us", "/work-with-us"];
+  try {
+    const urlObj = new URL(companyWebsite);
+    const baseDomain = `${urlObj.protocol}//${urlObj.hostname}`;
 
-  const pathTests = possiblePaths.map(async (path) => {
-    try {
-      const testUrl = baseDomain + path;
-      const response = await fetchWithTimeout(
-        testUrl,
-        { method: "HEAD" },
-        4000,
-      );
-      if (response.ok) {
-        return testUrl;
+    const possiblePaths = ["/careers", "/jobs", "/join-us", "/work-with-us"];
+
+    const pathTests = possiblePaths.map(async (path) => {
+      try {
+        const testUrl = baseDomain + path;
+        const response = await fetchWithTimeout(
+          testUrl,
+          { method: "HEAD" },
+          4000,
+        );
+        if (response.ok) {
+          return testUrl;
+        }
+      } catch {}
+      return null;
+    });
+
+    const results = await Promise.allSettled(pathTests);
+
+    for (const result of results) {
+      if (result.status === "fulfilled" && result.value !== null) {
+        return result.value;
       }
-    } catch {}
-    return null;
-  });
+    }
 
-  const results = await Promise.allSettled(pathTests);
-
-  for (const result of results) {
-    if (result.status === "fulfilled" && result.value !== null) {
-      return result.value;
+    return baseDomain + "/careers";
+  } catch (error) {
+    try {
+      const urlObj = new URL(companyWebsite);
+      return `${urlObj.protocol}//${urlObj.hostname}/careers`;
+    } catch {
+      return companyWebsite;
     }
   }
-
-  return baseDomain + "/careers";
 }
 
 async function searchTopStartups(resumeData) {
