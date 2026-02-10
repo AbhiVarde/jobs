@@ -148,39 +148,21 @@ async function callAIWithFallback(
           errorMsg.includes("Rate limit") ||
           errorMsg.includes("rate_limit") ||
           error.statusCode === 429 ||
-          error.status === 429;
-
-        const isServerError =
-          error.statusCode >= 500 ||
-          error.status >= 500 ||
-          errorMsg.includes("timeout") ||
-          errorMsg.includes("ECONNRESET") ||
-          errorMsg.includes("ETIMEDOUT");
+          error.status === 429 ||
+          errorMsg.includes("rate_limit_exceeded");
 
         if (isRateLimit) {
           console.log(
-            `[AI] ⚠️ Rate limit hit on ${modelConfig.name}, switching to next model...`,
+            `[AI] ⚠️ Rate limit on ${modelConfig.name}, moving to next model...`,
           );
           break;
         }
 
-        if (isServerError && attempt < retries - 1) {
+        if (attempt < retries - 1) {
           const waitTime = Math.min(1000 * Math.pow(2, attempt), 5000);
-          console.log(
-            `[AI] Server error, waiting ${waitTime}ms before retry...`,
-          );
+          console.log(`[AI] Waiting ${waitTime}ms before retry...`);
           await new Promise((resolve) => setTimeout(resolve, waitTime));
-          continue; 
         }
-
-        if (attempt === retries - 1) {
-          console.log(
-            `[AI] ✗ ${modelConfig.name} failed after ${retries} attempts, trying next model...`,
-          );
-          break; 
-        }
-
-        await new Promise((resolve) => setTimeout(resolve, 500));
       }
     }
   }
@@ -803,7 +785,7 @@ async function searchWebJobs(resumeData) {
             careers_url: careersUrl,
             jobs: jobs,
             priority: company.source === "yc" ? 1 : 2,
-            source: "web", 
+            source: "web",
           });
 
           console.log(
@@ -863,7 +845,7 @@ async function fetchDatabaseJobs() {
               company_name: company.company_name,
               careers_url: company.careers_url,
               jobs: jobs,
-              source: "database", 
+              source: "database",
             };
           }
           return null;
@@ -1004,7 +986,7 @@ export async function POST(req) {
             job_title: normalizedTitle,
             location: job.location || "Remote",
             careers_url: company.careers_url,
-            source: company.source || searchMode, 
+            source: company.source || searchMode,
           });
         }
       }
@@ -1091,91 +1073,63 @@ Apply: https://company.com/careers
     let lastError = null;
 
     for (const modelConfig of AI_MODELS) {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        let timeoutId = null;
+      let timeoutId = null;
+      try {
+        console.log(`[MATCHING] Trying ${modelConfig.name}`);
+
+        const result = await streamText({
+          model: modelConfig.provider(modelConfig.model),
+          prompt: prompt,
+          temperature: 0.05,
+          maxTokens: Math.min(2000, modelConfig.maxTokens),
+        });
+
+        let fullResponse = "";
+        const timeoutPromise = new Promise((_, reject) => {
+          timeoutId = setTimeout(
+            () => reject(new Error("Response timeout")),
+            60000,
+          );
+        });
+
+        const streamPromise = (async () => {
+          for await (const chunk of result.textStream) {
+            fullResponse += chunk;
+          }
+        })();
+
         try {
-          console.log(
-            `[MATCHING] Attempting ${modelConfig.name} (try ${attempt + 1}/2)`,
-          );
-
-          const result = await streamText({
-            model: modelConfig.provider(modelConfig.model),
-            prompt: prompt,
-            temperature: 0.05,
-            maxTokens: Math.min(2000, modelConfig.maxTokens),
-          });
-
-          let fullResponse = "";
-          let timedOut = false;
-
-          const timeoutPromise = new Promise((_, reject) => {
-            timeoutId = setTimeout(() => {
-              timedOut = true;
-              reject(new Error("Response timeout"));
-            }, 60000);
-          });
-
-          const streamPromise = (async () => {
-            for await (const chunk of result.textStream) {
-              if (timedOut) break;
-              fullResponse += chunk;
-            }
-          })();
-
-          try {
-            await Promise.race([streamPromise, timeoutPromise]);
-          } catch (timeoutError) {
-            if (timeoutId) clearTimeout(timeoutId);
-            throw timeoutError;
-          }
-
+          await Promise.race([streamPromise, timeoutPromise]);
+        } finally {
           if (timeoutId) clearTimeout(timeoutId);
-
-          if (fullResponse.trim().length < 20) {
-            throw new Error("Response too short");
-          }
-
-          finalResponse = fullResponse;
-          console.log(
-            `[MATCHING] ✓ Successfully got response from ${modelConfig.name}`,
-          );
-          break; 
-        } catch (error) {
-          if (timeoutId) clearTimeout(timeoutId);
-
-          lastError = error;
-          const errorMsg = error.message || String(error);
-
-          console.error(
-            `[MATCHING] ${modelConfig.name} attempt ${attempt + 1}/2 failed: ${errorMsg.substring(0, 100)}`,
-          );
-
-          const isRateLimit =
-            errorMsg.includes("Rate limit") ||
-            errorMsg.includes("rate_limit") ||
-            error.statusCode === 429 ||
-            error.status === 429;
-
-          if (isRateLimit) {
-            console.log(
-              `[MATCHING] ⚠️ Rate limit on ${modelConfig.name}, switching to next model...`,
-            );
-            break; 
-          }
-
-          if (attempt < 1) {
-            const waitTime = 1000;
-            console.log(`[MATCHING] Waiting ${waitTime}ms before retry...`);
-            await new Promise((resolve) => setTimeout(resolve, waitTime));
-          } else {
-            console.log(
-              `[MATCHING] ${modelConfig.name} exhausted, trying next model...`,
-            );
-          }
         }
-      }
 
-      if (finalResponse) break; 
+        if (fullResponse.trim().length >= 20) {
+          finalResponse = fullResponse;
+          console.log(`[MATCHING] ✓ Success with ${modelConfig.name}`);
+          break;
+        }
+      } catch (error) {
+        if (timeoutId) clearTimeout(timeoutId);
+
+        lastError = error;
+        const errorMsg = error.message || String(error);
+
+        console.error(
+          `[MATCHING] ${modelConfig.name} failed: ${errorMsg.substring(0, 100)}`,
+        );
+
+        if (
+          errorMsg.includes("Rate limit") ||
+          errorMsg.includes("rate_limit") ||
+          error.statusCode === 429
+        ) {
+          console.log(`[MATCHING] ⚠️ Rate limit, trying next model...`);
+          continue;
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
     }
 
     if (finalResponse) {

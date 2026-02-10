@@ -36,31 +36,47 @@ import { useAuth } from "@/lib/AuthContext";
 function AILinearLoader({ steps, active, onDone }) {
   const [visibleLines, setVisibleLines] = useState([]);
   const [scrollPosition, setScrollPosition] = useState(0);
+  const [currentIndex, setCurrentIndex] = useState(0);
   const codeContainerRef = useRef(null);
   const lineHeight = 28;
 
+  // Reset when active changes
   useEffect(() => {
     if (!active) {
       setVisibleLines([]);
       setScrollPosition(0);
+      setCurrentIndex(0);
       return;
     }
   }, [active]);
 
+  // Animate steps one by one when they're added
   useEffect(() => {
     if (!active || steps.length === 0) return;
 
-    setVisibleLines(
-      steps.map((text, index) => ({
-        text,
-        number: index + 1,
-      })),
-    );
+    // If new steps are added and we haven't shown them yet
+    if (currentIndex < steps.length) {
+      const timer = setTimeout(() => {
+        // Add the next step
+        setVisibleLines((prev) => [
+          ...prev,
+          {
+            text: steps[currentIndex],
+            number: currentIndex + 1,
+          },
+        ]);
 
-    if (steps.length > 4) {
-      setScrollPosition((steps.length - 4) * lineHeight);
+        // Auto-scroll if more than 4 items visible
+        if (currentIndex >= 4) {
+          setScrollPosition((prev) => prev + lineHeight);
+        }
+
+        setCurrentIndex((prev) => prev + 1);
+      }, 400); // 400ms delay between each step
+
+      return () => clearTimeout(timer);
     }
-  }, [steps, active]);
+  }, [steps, currentIndex, active, lineHeight]);
 
   useEffect(() => {
     if (codeContainerRef.current) {
@@ -336,9 +352,13 @@ export default function ResumeUpload({ companies = [] }) {
     try {
       addProgressStep("Uploading resume...");
       const fileUpload = await storage.createFile(BUCKET_ID, ID.unique(), file);
+
+      await new Promise((resolve) => setTimeout(resolve, 500));
       addProgressStep("✓ Resume uploaded successfully");
 
+      await new Promise((resolve) => setTimeout(resolve, 400));
       addProgressStep("Creating job search request...");
+
       const document = await databases.createDocument(
         DATABASE_ID,
         RESUMES_COLLECTION_ID,
@@ -364,11 +384,14 @@ export default function ResumeUpload({ companies = [] }) {
       setAnalyzing(true);
       setLoading(false);
 
+      await new Promise((resolve) => setTimeout(resolve, 400));
       addProgressStep("Analyzing resume with AI...");
 
       if (mode === "web") {
+        await new Promise((resolve) => setTimeout(resolve, 800));
         addProgressStep("Extracting skills and experience...");
       } else {
+        await new Promise((resolve) => setTimeout(resolve, 600));
         addProgressStep("Extracting resume details...");
       }
 
@@ -395,27 +418,41 @@ export default function ResumeUpload({ companies = [] }) {
           .catch(() => ({ error: "Unknown error" }));
         throw new Error(errorData.error || "Failed to analyze resume");
       }
+
+      // Add progress based on search mode AFTER API call starts
       if (mode === "web") {
         addProgressStep("✓ Resume analyzed");
 
         setTimeout(() => {
           addProgressStep("Searching web with Exa AI...");
-        }, 500);
+        }, 1000);
 
         setTimeout(() => {
           addProgressStep("Finding relevant companies...");
-        }, 2000);
+        }, 4000);
 
         setTimeout(() => {
           addProgressStep("Extracting job listings...");
-        }, 8000);
+        }, 10000);
 
         setTimeout(() => {
           addProgressStep("Matching jobs to your profile...");
-        }, 15000);
+        }, 18000);
       } else {
+        // Database mode: show steps progressively
         addProgressStep("✓ Resume analyzed");
-        addProgressStep("Fetching jobs from database...");
+
+        setTimeout(() => {
+          addProgressStep("Fetching jobs from database...");
+        }, 800);
+
+        setTimeout(() => {
+          addProgressStep("Extracting job requirements...");
+        }, 3000);
+
+        setTimeout(() => {
+          addProgressStep("Computing match scores...");
+        }, 6000);
       }
 
       const reader = response.body?.getReader();
@@ -481,6 +518,7 @@ export default function ResumeUpload({ companies = [] }) {
 
         const parsedResults = parseMatchResults(fullText);
 
+        // Update progress when we start getting results
         const currentTime = Date.now();
         if (parsedResults.length > 0 && currentTime - lastUpdateTime > 3000) {
           if (mode === "web") {
