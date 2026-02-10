@@ -496,35 +496,32 @@ async function extractJobsFromCareersPage(careersUrl, companyName) {
 }
 
 async function findCareersPage(companyWebsite, companyName) {
-  try {
-    const urlObj = new URL(companyWebsite);
-    const baseDomain = `${urlObj.protocol}//${urlObj.hostname}`;
+  const possiblePaths = ["/careers", "/jobs", "/join-us", "/work-with-us"];
 
-    const possiblePaths = ["/careers", "/jobs", "/join-us", "/work-with-us"];
-
-    for (const path of possiblePaths) {
-      try {
-        const testUrl = baseDomain + path;
-        const response = await fetchWithTimeout(
-          testUrl,
-          { method: "HEAD" },
-          4000,
-        );
-        if (response.ok) {
-          return testUrl;
-        }
-      } catch {}
-    }
-
-    return baseDomain + "/careers";
-  } catch (error) {
+  const pathTests = possiblePaths.map(async (path) => {
     try {
-      const urlObj = new URL(companyWebsite);
-      return `${urlObj.protocol}//${urlObj.hostname}/careers`;
-    } catch {
-      return companyWebsite;
+      const testUrl = baseDomain + path;
+      const response = await fetchWithTimeout(
+        testUrl,
+        { method: "HEAD" },
+        4000,
+      );
+      if (response.ok) {
+        return testUrl;
+      }
+    } catch {}
+    return null;
+  });
+
+  const results = await Promise.allSettled(pathTests);
+
+  for (const result of results) {
+    if (result.status === "fulfilled" && result.value !== null) {
+      return result.value;
     }
   }
+
+  return baseDomain + "/careers";
 }
 
 async function searchTopStartups(resumeData) {
@@ -560,13 +557,13 @@ async function searchTopStartups(resumeData) {
       "crunchbase.com",
     ];
 
-    for (const result of startupResults.results) {
+    const extractionPromises = startupResults.results.map(async (result) => {
       try {
         const resultUrl = new URL(result.url);
         const domain = resultUrl.hostname.replace(/^www\./, "");
 
         if (jobBoardDomains.some((jb) => domain.includes(jb))) {
-          continue;
+          return null;
         }
 
         const extractPrompt = `Analyze this content about a company. Return ONLY JSON (no markdown):
@@ -604,24 +601,33 @@ URL: ${result.url}`;
               company.has_careers === true &&
               company.matches_profile === true
             ) {
-              companies.push({
+              console.log(`[WEB SEARCH] ✓ Found company: ${company.name}`);
+              return {
                 name: company.name,
                 website: company.website,
                 source: "web",
-              });
-              console.log(`[WEB SEARCH] ✓ Found company: ${company.name}`);
+              };
             }
           }
         } catch (aiError) {
           console.warn(
             `[WEB SEARCH] AI extraction failed for ${result.url}, skipping...`,
           );
-          continue;
+          return null;
         }
       } catch (err) {
-        continue;
+        return null;
       }
-    }
+      return null;
+    });
+
+    const extractionResults = await Promise.allSettled(extractionPromises);
+
+    const validCompanies = extractionResults
+      .filter((r) => r.status === "fulfilled" && r.value !== null)
+      .map((r) => r.value);
+
+    companies.push(...validCompanies);
 
     console.log(`[WEB SEARCH] Total companies extracted: ${companies.length}`);
     return companies;
@@ -650,9 +656,7 @@ async function scrapeYCCompanies(resumeData) {
 
     console.log(`[YC SEARCH] Found ${ycSearchResults.results.length} results`);
 
-    const companies = [];
-
-    for (const result of ycSearchResults.results) {
+    const extractionPromises = ycSearchResults.results.map(async (result) => {
       try {
         const extractPrompt = `Analyze this YC company page. Return ONLY JSON (no markdown):
 {"name":"CompanyName","website":"https://company.com","matches_role":true}
@@ -684,24 +688,31 @@ Text: ${(result.text || result.title).substring(0, 900)}`;
               company.website.startsWith("http") &&
               company.matches_role === true
             ) {
-              companies.push({
+              console.log(`[YC SEARCH] ✓ Found YC company: ${company.name}`);
+              return {
                 name: company.name,
                 website: company.website,
                 source: "yc",
-              });
-              console.log(`[YC SEARCH] ✓ Found YC company: ${company.name}`);
+              };
             }
           }
         } catch (aiError) {
           console.warn(
             `[YC SEARCH] AI extraction failed for result, skipping...`,
           );
-          continue;
+          return null;
         }
       } catch (err) {
-        continue;
+        return null;
       }
-    }
+      return null;
+    });
+
+    const extractionResults = await Promise.allSettled(extractionPromises);
+
+    const companies = extractionResults
+      .filter((r) => r.status === "fulfilled" && r.value !== null)
+      .map((r) => r.value);
 
     console.log(
       `[YC SEARCH] Total YC companies extracted: ${companies.length}`,
@@ -719,7 +730,6 @@ async function searchWebJobs(resumeData) {
 
     const allCompanies = [];
 
-    // Search for companies from web sources only - NO DATABASE ACCESS
     const [topStartups, ycCompanies] = await Promise.allSettled([
       searchTopStartups(resumeData),
       scrapeYCCompanies(resumeData),
@@ -769,41 +779,49 @@ async function searchWebJobs(resumeData) {
       `[WEB SEARCH] Processing ${uniqueCompanies.length} unique companies`,
     );
 
-    const companiesWithJobs = [];
     const processLimit = Math.min(uniqueCompanies.length, 25);
 
-    for (let i = 0; i < processLimit; i++) {
-      const company = uniqueCompanies[i];
-
-      try {
-        const careersUrl = await findCareersPage(company.website, company.name);
-        const jobs = await extractJobsFromCareersPage(careersUrl, company.name);
-
-        if (jobs.length > 0) {
-          companiesWithJobs.push({
-            company_name: company.name,
-            careers_url: careersUrl,
-            jobs: jobs,
-            priority: company.source === "yc" ? 1 : 2,
-            source: "web",
-          });
-
-          console.log(
-            `[WEB SEARCH] ✓ Found ${jobs.length} jobs at ${company.name}`,
+    const processingPromises = uniqueCompanies
+      .slice(0, processLimit)
+      .map(async (company) => {
+        try {
+          const careersUrl = await findCareersPage(
+            company.website,
+            company.name,
           );
-        }
+          const jobs = await extractJobsFromCareersPage(
+            careersUrl,
+            company.name,
+          );
 
-        if (companiesWithJobs.length >= 20) {
-          console.log("[WEB SEARCH] Reached 20 companies with jobs, stopping");
-          break;
+          if (jobs.length > 0) {
+            console.log(
+              `[WEB SEARCH] ✓ Found ${jobs.length} jobs at ${company.name}`,
+            );
+            return {
+              company_name: company.name,
+              careers_url: careersUrl,
+              jobs: jobs,
+              priority: company.source === "yc" ? 1 : 2,
+              source: "web",
+            };
+          }
+          return null;
+        } catch (error) {
+          console.error(
+            `[WEB SEARCH] Failed to process ${company.name}:`,
+            error.message,
+          );
+          return null;
         }
-      } catch (error) {
-        console.error(
-          `[WEB SEARCH] Failed to process ${company.name}:`,
-          error.message,
-        );
-      }
-    }
+      });
+
+    const processingResults = await Promise.allSettled(processingPromises);
+
+    const companiesWithJobs = processingResults
+      .filter((r) => r.status === "fulfilled" && r.value !== null)
+      .map((r) => r.value)
+      .slice(0, 20);
 
     companiesWithJobs.sort((a, b) => a.priority - b.priority);
 
