@@ -72,7 +72,7 @@ export default function Navbar() {
               variant="ghost"
               size="icon"
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              className="h-4 w-4"
+              className="h-9 w-9"
             >
               {theme === "dark" ? (
                 <Sun className="h-4 w-4" />
@@ -120,9 +120,9 @@ export default function Navbar() {
                     variant="default"
                     size="sm"
                     onClick={loginWithGithub}
-                    className="hidden sm:flex"
+                    className="hidden sm:flex gap-2"
                   >
-                    <Github className="h-2 w-2" />
+                    <Github className="h-4 w-4" />
                     Login
                   </Button>
 
@@ -130,7 +130,7 @@ export default function Navbar() {
                     variant="ghost"
                     size="icon"
                     onClick={loginWithGithub}
-                    className="sm:hidden h-8 w-8"
+                    className="sm:hidden h-9 w-9"
                   >
                     <Github className="h-4 w-4" />
                   </Button>

@@ -1,47 +1,48 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { Account } from "appwrite";
 import { client } from "@/lib/appwrite";
 import { toast } from "sonner";
 
 export default function AuthCallback() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const account = new Account(client);
-  const called = useRef(false);
 
   useEffect(() => {
-    const userId = searchParams.get("userId");
-    const secret = searchParams.get("secret");
+    const handleCallback = async () => {
+      try {
+        const urlParams = new URLSearchParams(window.location.search);
+        const userId = urlParams.get("userId");
+        const secret = urlParams.get("secret");
 
-    if (userId && secret && !called.current) {
-      called.current = true;
-      createSession(userId, secret);
-    }
-  }, [searchParams]);
+        if (!userId || !secret) {
+          toast.error("Authentication failed - missing credentials");
+          router.push("/");
+          return;
+        }
 
-  async function createSession(userId, secret) {
-    try {
-      await account.createSession({
-        userId: userId,
-        secret: secret,
-      });
-      toast.success("Logged in successfully");
-      window.location.href = "/";
-    } catch (error) {
-      console.error("Session error:", error);
-      toast.error("Authentication failed");
-      router.push("/");
-    }
-  }
+        const account = new Account(client);
+        await account.createSession(userId, secret);
+
+        toast.success("Logged in successfully");
+
+        window.location.href = "/";
+      } catch (error) {
+        console.error("Authentication error:", error);
+        toast.error("Authentication failed");
+        router.push("/");
+      }
+    };
+
+    handleCallback();
+  }, [router]);
 
   return (
-    <div className="flex h-96 items-center justify-center">
+    <div className="flex min-h-screen items-center justify-center">
       <div className="text-center">
         <p className="text-sm text-muted-foreground animate-pulse">
-          Completing login...
+          Completing authentication...
         </p>
       </div>
     </div>
