@@ -19,7 +19,6 @@ import {
   Database,
   Globe,
   AlertCircle,
-  RefreshCw,
 } from "lucide-react";
 import {
   storage,
@@ -37,7 +36,6 @@ import { useAuth } from "@/lib/AuthContext";
 function AILinearLoader({ steps, active, onDone }) {
   const [visibleLines, setVisibleLines] = useState([]);
   const [scrollPosition, setScrollPosition] = useState(0);
-  const [currentIndex, setCurrentIndex] = useState(0);
   const codeContainerRef = useRef(null);
   const lineHeight = 28;
 
@@ -45,40 +43,24 @@ function AILinearLoader({ steps, active, onDone }) {
     if (!active) {
       setVisibleLines([]);
       setScrollPosition(0);
-      setCurrentIndex(0);
       return;
     }
-
-    if (currentIndex === 0) {
-      setVisibleLines([{ text: steps[0], number: 1 }]);
-      setCurrentIndex(1);
-    }
-  }, [active, steps, currentIndex]);
+  }, [active]);
 
   useEffect(() => {
-    if (!active || currentIndex >= steps.length) return;
+    if (!active || steps.length === 0) return;
 
-    const timer = setTimeout(() => {
-      setVisibleLines((prev) => [
-        ...prev,
-        { text: steps[currentIndex], number: currentIndex + 1 },
-      ]);
+    setVisibleLines(
+      steps.map((text, index) => ({
+        text,
+        number: index + 1,
+      })),
+    );
 
-      if (currentIndex >= 4) {
-        setScrollPosition((prev) => prev + lineHeight);
-      }
-
-      setCurrentIndex((prev) => prev + 1);
-
-      if (currentIndex === steps.length - 1) {
-        setTimeout(() => {
-          if (onDone) onDone();
-        }, 500);
-      }
-    }, 500);
-
-    return () => clearTimeout(timer);
-  }, [active, currentIndex, steps, onDone]);
+    if (steps.length > 4) {
+      setScrollPosition((steps.length - 4) * lineHeight);
+    }
+  }, [steps, active]);
 
   useEffect(() => {
     if (codeContainerRef.current) {
@@ -96,9 +78,9 @@ function AILinearLoader({ steps, active, onDone }) {
           className="font-mono text-xs overflow-hidden w-full h-35 relative rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 scroll-smooth"
         >
           <div>
-            {visibleLines.map((line) => (
+            {visibleLines.map((line, idx) => (
               <div
-                key={`${line.number}-${line.text}`}
+                key={`${line.number}-${idx}`}
                 className="flex h-7 items-center px-3 animate-fade-in-up"
               >
                 <div className="text-neutral-400 dark:text-neutral-600 pr-3 select-none w-6 text-right">
@@ -110,7 +92,9 @@ function AILinearLoader({ steps, active, onDone }) {
                       ? "text-green-600 font-medium"
                       : line.text.startsWith("✗")
                         ? "text-red-600 font-medium"
-                        : "text-neutral-700 dark:text-neutral-300"
+                        : line.text.startsWith("⚠")
+                          ? "text-yellow-600 font-medium"
+                          : "text-neutral-700 dark:text-neutral-300"
                   }`}
                 >
                   {line.text}
@@ -145,6 +129,7 @@ export default function ResumeUpload({ companies = [] }) {
   const [activeTab, setActiveTab] = useState("web");
   const [errorMessage, setErrorMessage] = useState("");
   const [retryCount, setRetryCount] = useState(0);
+  const [progressSteps, setProgressSteps] = useState([]);
   const MAX_FILE_SIZE = 10 * 1024 * 1024;
   const MAX_RETRIES = 2;
 
@@ -157,17 +142,6 @@ export default function ResumeUpload({ companies = [] }) {
     "Computing match scores...",
     "Ranking best opportunities...",
     "✓ Analysis complete!",
-  ];
-
-  const webSteps = [
-    "Initializing AI analysis...",
-    "Extracting resume content...",
-    "Identifying skills and experience...",
-    "Searching web with Exa AI...",
-    "Fetching job listings from web...",
-    "Computing match scores...",
-    "Ranking opportunities...",
-    "✓ Web search complete!",
   ];
 
   useEffect(() => {
@@ -310,6 +284,10 @@ export default function ResumeUpload({ companies = [] }) {
     return jobs.filter((job) => job.company && job.role);
   };
 
+  const addProgressStep = (step) => {
+    setProgressSteps((prev) => [...prev, step]);
+  };
+
   const handleFileSelect = (e, mode) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -353,10 +331,14 @@ export default function ResumeUpload({ companies = [] }) {
     setLoading(true);
     setActiveSearchMode(mode);
     setErrorMessage("");
+    setProgressSteps([]);
 
     try {
+      addProgressStep("Uploading resume...");
       const fileUpload = await storage.createFile(BUCKET_ID, ID.unique(), file);
+      addProgressStep("✓ Resume uploaded successfully");
 
+      addProgressStep("Creating job search request...");
       const document = await databases.createDocument(
         DATABASE_ID,
         RESUMES_COLLECTION_ID,
@@ -382,8 +364,18 @@ export default function ResumeUpload({ companies = [] }) {
       setAnalyzing(true);
       setLoading(false);
 
+      addProgressStep("Analyzing resume with AI...");
+
+      if (mode === "web") {
+        addProgressStep("Extracting skills and experience...");
+      } else {
+        addProgressStep("Extracting resume details...");
+      }
+
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 180000);
+
+      const startTime = Date.now();
 
       const response = await fetch("/api/match-jobs", {
         method: "POST",
@@ -403,6 +395,28 @@ export default function ResumeUpload({ companies = [] }) {
           .catch(() => ({ error: "Unknown error" }));
         throw new Error(errorData.error || "Failed to analyze resume");
       }
+      if (mode === "web") {
+        addProgressStep("✓ Resume analyzed");
+
+        setTimeout(() => {
+          addProgressStep("Searching web with Exa AI...");
+        }, 500);
+
+        setTimeout(() => {
+          addProgressStep("Finding relevant companies...");
+        }, 2000);
+
+        setTimeout(() => {
+          addProgressStep("Extracting job listings...");
+        }, 8000);
+
+        setTimeout(() => {
+          addProgressStep("Matching jobs to your profile...");
+        }, 15000);
+      } else {
+        addProgressStep("✓ Resume analyzed");
+        addProgressStep("Fetching jobs from database...");
+      }
 
       const reader = response.body?.getReader();
       const decoder = new TextDecoder();
@@ -413,6 +427,7 @@ export default function ResumeUpload({ companies = [] }) {
 
       let fullText = "";
       let hasReceivedData = false;
+      let lastUpdateTime = Date.now();
 
       while (true) {
         const { done, value } = await reader.read();
@@ -427,6 +442,11 @@ export default function ResumeUpload({ companies = [] }) {
           if (parsedResults.length === 0) {
             throw new Error("No valid job matches found in response");
           }
+
+          addProgressStep("✓ Job matching complete!");
+          addProgressStep(
+            `Found ${parsedResults.length} matching opportunities`,
+          );
 
           await databases.updateDocument(
             DATABASE_ID,
@@ -445,8 +465,11 @@ export default function ResumeUpload({ companies = [] }) {
             setHasWebSearchedToday(true);
           }
 
-          setAnalyzing(false);
-          setShowLoader(false);
+          setTimeout(() => {
+            setAnalyzing(false);
+            setShowLoader(false);
+          }, 1000);
+
           setRetryCount(0);
           toast.success(`Found ${parsedResults.length} matching jobs!`);
           break;
@@ -457,6 +480,20 @@ export default function ResumeUpload({ companies = [] }) {
         fullText += chunk;
 
         const parsedResults = parseMatchResults(fullText);
+
+        const currentTime = Date.now();
+        if (parsedResults.length > 0 && currentTime - lastUpdateTime > 3000) {
+          if (mode === "web") {
+            addProgressStep(
+              `Processing results... (${parsedResults.length} jobs found so far)`,
+            );
+          } else {
+            addProgressStep(
+              `Matching jobs... (${parsedResults.length} matches found)`,
+            );
+          }
+          lastUpdateTime = currentTime;
+        }
 
         if (mode === "database") {
           setDatabaseResults(parsedResults);
@@ -473,6 +510,7 @@ export default function ResumeUpload({ companies = [] }) {
           : error.message || "Failed to analyze resume";
 
       setErrorMessage(errorMsg);
+      addProgressStep(`✗ Error: ${errorMsg}`);
 
       if (retryCount < MAX_RETRIES && !isRetry) {
         setRetryCount(retryCount + 1);
@@ -490,47 +528,7 @@ export default function ResumeUpload({ companies = [] }) {
     }
   };
 
-  const handleRetry = (mode) => {
-    setErrorMessage("");
-    setRetryCount(0);
-
-    if (mode === "database") {
-      setDatabaseResults([]);
-      setHasMatchedToday(false);
-    } else {
-      setWebResults([]);
-      setHasWebSearchedToday(false);
-    }
-
-    setShowResults(false);
-    setShowLoader(false);
-  };
-
   const renderJobTable = (results, mode) => {
-    if (errorMessage && results.length === 0 && !analyzing) {
-      return (
-        <div className="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-4 sm:px-5 sm:py-5">
-          <div className="flex items-start gap-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <div className="flex-1">
-              <p className="text-sm font-medium text-destructive mb-2">
-                {errorMessage}
-              </p>
-              <Button
-                onClick={() => handleRetry(mode)}
-                variant="outline"
-                size="sm"
-                className="mt-2"
-              >
-                <RefreshCw className="h-4 w-4" />
-                Try Again
-              </Button>
-            </div>
-          </div>
-        </div>
-      );
-    }
-
     if (results.length === 0 && !analyzing) {
       return (
         <div className="rounded-md border bg-card/40 px-4 py-3 sm:px-5 sm:py-4 text-center">
@@ -683,7 +681,7 @@ export default function ResumeUpload({ companies = [] }) {
                         Analyzing...
                       </>
                     ) : (
-                      "Search Jobs"
+                      "Search"
                     )}
                   </Button>
                 </div>
@@ -725,7 +723,7 @@ export default function ResumeUpload({ companies = [] }) {
                     onDone={() => setShowLoader(false)}
                   />
                 )}
-                {(databaseResults.length > 0 || errorMessage) &&
+                {databaseResults.length > 0 &&
                   renderJobTable(databaseResults, "database")}
               </div>
             )}
@@ -780,7 +778,7 @@ export default function ResumeUpload({ companies = [] }) {
                         Searching...
                       </>
                     ) : (
-                      "Search Web"
+                      "Search"
                     )}
                   </Button>
                 </div>
@@ -816,13 +814,12 @@ export default function ResumeUpload({ companies = [] }) {
               <div className="space-y-4 mt-8">
                 {showLoader && webResults.length === 0 && (
                   <AILinearLoader
-                    steps={webSteps}
+                    steps={progressSteps}
                     active={showLoader}
                     onDone={() => setShowLoader(false)}
                   />
                 )}
-                {(webResults.length > 0 || errorMessage) &&
-                  renderJobTable(webResults, "web")}
+                {webResults.length > 0 && renderJobTable(webResults, "web")}
               </div>
             )}
         </TabsContent>
