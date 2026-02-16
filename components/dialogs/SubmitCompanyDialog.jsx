@@ -255,7 +255,7 @@ export default function SubmitCompanyDialog({ onCompanyAdded }) {
             <Label htmlFor="company">Company Name</Label>
             <Input
               id="company"
-              placeholder="e.g., Google, Microsoft, Stripe"
+              placeholder="e.g., Raycast, Linear, Clerk, etc."
               value={companyName}
               onChange={(e) => setCompanyName(e.target.value)}
               required
@@ -267,7 +267,7 @@ export default function SubmitCompanyDialog({ onCompanyAdded }) {
             <Input
               id="url"
               type="url"
-              placeholder="https://careers.google.com"
+              placeholder="e.g., company.com/careers"
               value={careersUrl}
               onChange={(e) => setCareersUrl(e.target.value)}
               required
