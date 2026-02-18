@@ -9,7 +9,7 @@ export const FAQS = [
     id: "how-matching-works",
     question: "How does the job matching work?",
     answer:
-      "Our AI analyzes your resume to understand your skills, experience, and career goals, then matches you with relevant job listings using semantic search—not just keywords—so results are more accurate and meaningful.",
+      "Our AI analyzes your resume to understand your skills, experience, and career goals, then matches you with relevant job listings using semantic search not just keywords so results are more accurate and meaningful.",
   },
   {
     id: "search-modes",
