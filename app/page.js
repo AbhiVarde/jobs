@@ -125,7 +125,7 @@ export default function Home() {
       if (a.user_id === user.$id && b.user_id !== user.$id) return -1;
       if (a.user_id !== user.$id && b.user_id === user.$id) return 1;
     }
-    return 0;
+    return (b.job_count || 0) - (a.job_count || 0);
   });
 
   const userHasCompany =
