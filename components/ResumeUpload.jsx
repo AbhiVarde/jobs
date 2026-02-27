@@ -13,13 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  Loader2,
-  ExternalLink,
-  Database,
-  Globe,
-  AlertCircle,
-} from "lucide-react";
+import { Loader2, ExternalLink, Database, Globe } from "lucide-react";
 import {
   storage,
   databases,
@@ -33,55 +27,40 @@ import {
 import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
 
-function AILinearLoader({ steps, active, onDone }) {
+function AILinearLoader({ steps, active }) {
   const [visibleLines, setVisibleLines] = useState([]);
   const [scrollPosition, setScrollPosition] = useState(0);
   const [currentIndex, setCurrentIndex] = useState(0);
   const codeContainerRef = useRef(null);
   const lineHeight = 28;
 
-  // Reset when active changes
   useEffect(() => {
     if (!active) {
       setVisibleLines([]);
       setScrollPosition(0);
       setCurrentIndex(0);
-      return;
     }
   }, [active]);
 
-  // Animate steps one by one when they're added
   useEffect(() => {
     if (!active || steps.length === 0) return;
+    if (currentIndex >= steps.length) return;
 
-    // If new steps are added and we haven't shown them yet
-    if (currentIndex < steps.length) {
-      const timer = setTimeout(() => {
-        // Add the next step
-        setVisibleLines((prev) => [
-          ...prev,
-          {
-            text: steps[currentIndex],
-            number: currentIndex + 1,
-          },
-        ]);
+    const timer = setTimeout(() => {
+      setVisibleLines((prev) => [
+        ...prev,
+        { text: steps[currentIndex], number: currentIndex + 1 },
+      ]);
+      if (currentIndex >= 4) setScrollPosition((prev) => prev + lineHeight);
+      setCurrentIndex((prev) => prev + 1);
+    }, 400);
 
-        // Auto-scroll if more than 4 items visible
-        if (currentIndex >= 4) {
-          setScrollPosition((prev) => prev + lineHeight);
-        }
-
-        setCurrentIndex((prev) => prev + 1);
-      }, 400); // 400ms delay between each step
-
-      return () => clearTimeout(timer);
-    }
-  }, [steps, currentIndex, active, lineHeight]);
+    return () => clearTimeout(timer);
+  }, [steps, currentIndex, active]);
 
   useEffect(() => {
-    if (codeContainerRef.current) {
+    if (codeContainerRef.current)
       codeContainerRef.current.scrollTop = scrollPosition;
-    }
   }, [scrollPosition]);
 
   if (!active && visibleLines.length === 0) return null;
@@ -103,15 +82,7 @@ function AILinearLoader({ steps, active, onDone }) {
                   {line.number}.
                 </div>
                 <div
-                  className={`flex-1 ${
-                    line.text.startsWith("✓")
-                      ? "text-green-600 font-medium"
-                      : line.text.startsWith("✗")
-                        ? "text-red-600 font-medium"
-                        : line.text.startsWith("⚠")
-                          ? "text-yellow-600 font-medium"
-                          : "text-neutral-700 dark:text-neutral-300"
-                  }`}
+                  className={`flex-1 ${line.text.startsWith("✓") ? "text-green-600 font-medium" : line.text.startsWith("✗") ? "text-red-600 font-medium" : line.text.startsWith("⚠") ? "text-yellow-600 font-medium" : "text-neutral-700 dark:text-neutral-300"}`}
                 >
                   {line.text}
                 </div>
@@ -149,17 +120,6 @@ export default function ResumeUpload({ companies = [] }) {
   const MAX_FILE_SIZE = 10 * 1024 * 1024;
   const MAX_RETRIES = 2;
 
-  const databaseSteps = [
-    "Initializing AI analysis...",
-    "Extracting resume content...",
-    "Identifying skills and experience...",
-    "Fetching jobs from database companies...",
-    "Extracting job requirements from careers pages...",
-    "Computing match scores...",
-    "Ranking best opportunities...",
-    "✓ Analysis complete!",
-  ];
-
   useEffect(() => {
     const checkDatabaseJobs = async () => {
       try {
@@ -167,29 +127,20 @@ export default function ResumeUpload({ companies = [] }) {
           DATABASE_ID,
           COMPANIES_COLLECTION_ID,
         );
-
         const total = response.documents.reduce(
           (sum, company) => sum + (company.job_count || 0),
           0,
         );
-
         setTotalJobCount(total);
         const hasEnoughJobs = total >= 10;
         setHasDatabaseJobs(hasEnoughJobs);
-
-        if (!hasEnoughJobs && activeTab === "database") {
-          setActiveTab("web");
-        }
-      } catch (error) {
-        console.error("Error checking database jobs:", error);
+        if (!hasEnoughJobs && activeTab === "database") setActiveTab("web");
+      } catch {
         setTotalJobCount(0);
         setHasDatabaseJobs(false);
-        if (activeTab === "database") {
-          setActiveTab("web");
-        }
+        if (activeTab === "database") setActiveTab("web");
       }
     };
-
     checkDatabaseJobs();
   }, [companies, activeTab]);
 
@@ -223,18 +174,14 @@ export default function ResumeUpload({ companies = [] }) {
 
         if (databaseMatch) {
           setHasMatchedToday(true);
-          const parsedResults = parseMatchResults(
-            databaseMatch.match_results || "",
+          setDatabaseResults(
+            parseMatchResults(databaseMatch.match_results || ""),
           );
-          setDatabaseResults(parsedResults);
         }
-
         if (webMatch) {
           setHasWebSearchedToday(true);
-          const parsedResults = parseMatchResults(webMatch.match_results || "");
-          setWebResults(parsedResults);
+          setWebResults(parseMatchResults(webMatch.match_results || ""));
         }
-
         if (databaseMatch || webMatch) {
           setShowResults(true);
           setCurrentDocumentId(response.documents[0].$id);
@@ -245,20 +192,17 @@ export default function ResumeUpload({ companies = [] }) {
         setLoadingCheck(false);
       }
     };
-
     checkTodayMatch();
   }, [user]);
 
   const parseMatchResults = (text) => {
     if (!text) return [];
-
     const lines = text.split("\n");
     const jobs = [];
     let currentJob = null;
 
     for (const line of lines) {
       const trimmed = line.trim();
-
       if (trimmed.match(/^#?\d+[\.\)]\s+(.+?)\s*-\s*(.+)$/)) {
         if (currentJob) jobs.push(currentJob);
         const match = trimmed.match(/^#?\d+[\.\)]\s+(.+?)\s*-\s*(.+)$/);
@@ -271,62 +215,50 @@ export default function ResumeUpload({ companies = [] }) {
         };
       } else if (currentJob) {
         if (trimmed.match(/^(?:Match\s+)?Score:\s*(.+)$/i)) {
-          const scoreMatch = trimmed.match(/^(?:Match\s+)?Score:\s*(.+)$/i);
-          currentJob.score = scoreMatch[1].trim();
-        } else if (
-          trimmed.match(/^Why:\s*(.+)$/i) ||
-          trimmed.match(/^Match:\s*(.+)$/i) ||
-          trimmed.match(/^Reason:\s*(.+)$/i)
-        ) {
-          const whyMatch =
-            trimmed.match(/^Why:\s*(.+)$/i) ||
-            trimmed.match(/^Match:\s*(.+)$/i) ||
-            trimmed.match(/^Reason:\s*(.+)$/i);
-          currentJob.why = whyMatch[1].trim();
-        } else if (trimmed.match(/^Apply:\s*(.+)$/i)) {
-          currentJob.website = trimmed.match(/^Apply:\s*(.+)$/i)[1].trim();
-        } else if (trimmed.match(/^Website:\s*(.+)$/i)) {
-          currentJob.website = trimmed.match(/^Website:\s*(.+)$/i)[1].trim();
-        } else if (trimmed.match(/^URL:\s*(.+)$/i)) {
-          currentJob.website = trimmed.match(/^URL:\s*(.+)$/i)[1].trim();
+          currentJob.score = trimmed
+            .match(/^(?:Match\s+)?Score:\s*(.+)$/i)[1]
+            .trim();
+        } else if (trimmed.match(/^(?:Why|Match|Reason):\s*(.+)$/i)) {
+          currentJob.why = trimmed
+            .match(/^(?:Why|Match|Reason):\s*(.+)$/i)[1]
+            .trim();
+        } else if (trimmed.match(/^(?:Apply|Website|URL):\s*(.+)$/i)) {
+          currentJob.website = trimmed
+            .match(/^(?:Apply|Website|URL):\s*(.+)$/i)[1]
+            .trim();
         } else if (trimmed.startsWith("http")) {
-          currentJob.website = trimmed.trim();
+          currentJob.website = trimmed;
         }
       }
     }
-
     if (currentJob) jobs.push(currentJob);
-
     return jobs.filter((job) => job.company && job.role);
   };
 
-  const addProgressStep = (step) => {
-    setProgressSteps((prev) => [...prev, step]);
-  };
+  const addProgressStep = (step) => setProgressSteps((prev) => [...prev, step]);
 
   const handleFileSelect = (e, mode) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
     setErrorMessage("");
-
     if (file.type !== "application/pdf") {
       toast.error("Please upload a PDF file only");
       e.target.value = "";
       return;
     }
-
     if (file.size > MAX_FILE_SIZE) {
       toast.error("File size must be less than 10MB");
       e.target.value = "";
       return;
     }
+    if (mode === "database") setDatabaseFile(file);
+    else setWebFile(file);
+  };
 
-    if (mode === "database") {
-      setDatabaseFile(file);
-    } else {
-      setWebFile(file);
-    }
+  const resetLoadingState = () => {
+    setLoading(false);
+    setAnalyzing(false);
+    setShowLoader(false);
   };
 
   const handleSubmit = async (e, mode, isRetry = false) => {
@@ -338,7 +270,6 @@ export default function ResumeUpload({ companies = [] }) {
     }
 
     const file = mode === "database" ? databaseFile : webFile;
-
     if (!file) {
       toast.error("Please select a resume file");
       return;
@@ -352,10 +283,8 @@ export default function ResumeUpload({ companies = [] }) {
     try {
       addProgressStep("Uploading resume...");
       const fileUpload = await storage.createFile(BUCKET_ID, ID.unique(), file);
-
       await new Promise((resolve) => setTimeout(resolve, 500));
       addProgressStep("✓ Resume uploaded successfully");
-
       await new Promise((resolve) => setTimeout(resolve, 400));
       addProgressStep("Creating job search request...");
 
@@ -374,10 +303,7 @@ export default function ResumeUpload({ companies = [] }) {
       );
 
       setCurrentDocumentId(document.$id);
-
-      if (!isRetry) {
-        toast.success("Resume uploaded successfully!");
-      }
+      if (!isRetry) toast.success("Resume uploaded successfully!");
 
       setShowResults(true);
       setShowLoader(true);
@@ -398,15 +324,10 @@ export default function ResumeUpload({ companies = [] }) {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 180000);
 
-      const startTime = Date.now();
-
       const response = await fetch("/api/match-jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fileId: fileUpload.$id,
-          searchMode: mode,
-        }),
+        body: JSON.stringify({ fileId: fileUpload.$id, searchMode: mode }),
         signal: controller.signal,
       });
 
@@ -419,48 +340,34 @@ export default function ResumeUpload({ companies = [] }) {
         throw new Error(errorData.error || "Failed to analyze resume");
       }
 
-      // Add progress based on search mode AFTER API call starts
       if (mode === "web") {
         addProgressStep("✓ Resume analyzed");
-
-        setTimeout(() => {
-          addProgressStep("Searching web with Exa AI...");
-        }, 1000);
-
-        setTimeout(() => {
-          addProgressStep("Finding relevant companies...");
-        }, 4000);
-
-        setTimeout(() => {
-          addProgressStep("Extracting job listings...");
-        }, 10000);
-
-        setTimeout(() => {
-          addProgressStep("Matching jobs to your profile...");
-        }, 18000);
+        setTimeout(() => addProgressStep("Searching web with Exa AI..."), 1000);
+        setTimeout(
+          () => addProgressStep("Finding relevant companies..."),
+          4000,
+        );
+        setTimeout(() => addProgressStep("Extracting job listings..."), 10000);
+        setTimeout(
+          () => addProgressStep("Matching jobs to your profile..."),
+          18000,
+        );
       } else {
-        // Database mode: show steps progressively
         addProgressStep("✓ Resume analyzed");
-
-        setTimeout(() => {
-          addProgressStep("Fetching jobs from database...");
-        }, 800);
-
-        setTimeout(() => {
-          addProgressStep("Extracting job requirements...");
-        }, 3000);
-
-        setTimeout(() => {
-          addProgressStep("Computing match scores...");
-        }, 6000);
+        setTimeout(
+          () => addProgressStep("Fetching jobs from database..."),
+          800,
+        );
+        setTimeout(
+          () => addProgressStep("Extracting job requirements..."),
+          3000,
+        );
+        setTimeout(() => addProgressStep("Computing match scores..."), 6000);
       }
 
       const reader = response.body?.getReader();
       const decoder = new TextDecoder();
-
-      if (!reader) {
-        throw new Error("No response stream available");
-      }
+      if (!reader) throw new Error("No response stream available");
 
       let fullText = "";
       let hasReceivedData = false;
@@ -470,15 +377,12 @@ export default function ResumeUpload({ companies = [] }) {
         const { done, value } = await reader.read();
 
         if (done) {
-          if (!hasReceivedData || fullText.trim().length < 50) {
+          if (!hasReceivedData || fullText.trim().length < 50)
             throw new Error("Incomplete response received");
-          }
 
           const parsedResults = parseMatchResults(fullText);
-
-          if (parsedResults.length === 0) {
+          if (parsedResults.length === 0)
             throw new Error("No valid job matches found in response");
-          }
 
           addProgressStep("✓ Job matching complete!");
           addProgressStep(
@@ -489,9 +393,7 @@ export default function ResumeUpload({ companies = [] }) {
             DATABASE_ID,
             RESUMES_COLLECTION_ID,
             document.$id,
-            {
-              match_results: fullText,
-            },
+            { match_results: fullText },
           );
 
           if (mode === "database") {
@@ -502,11 +404,7 @@ export default function ResumeUpload({ companies = [] }) {
             setHasWebSearchedToday(true);
           }
 
-          setTimeout(() => {
-            setAnalyzing(false);
-            setShowLoader(false);
-          }, 1000);
-
+          resetLoadingState();
           setRetryCount(0);
           toast.success(`Found ${parsedResults.length} matching jobs!`);
           break;
@@ -517,36 +415,26 @@ export default function ResumeUpload({ companies = [] }) {
         fullText += chunk;
 
         const parsedResults = parseMatchResults(fullText);
-
-        // Update progress when we start getting results
         const currentTime = Date.now();
+
         if (parsedResults.length > 0 && currentTime - lastUpdateTime > 3000) {
-          if (mode === "web") {
-            addProgressStep(
-              `Processing results... (${parsedResults.length} jobs found so far)`,
-            );
-          } else {
-            addProgressStep(
-              `Matching jobs... (${parsedResults.length} matches found)`,
-            );
-          }
+          addProgressStep(
+            mode === "web"
+              ? `Processing results... (${parsedResults.length} jobs found so far)`
+              : `Matching jobs... (${parsedResults.length} matches found)`,
+          );
           lastUpdateTime = currentTime;
         }
 
-        if (mode === "database") {
-          setDatabaseResults(parsedResults);
-        } else {
-          setWebResults(parsedResults);
-        }
+        if (mode === "database") setDatabaseResults(parsedResults);
+        else setWebResults(parsedResults);
       }
     } catch (error) {
       console.error("Error:", error);
-
       const errorMsg =
         error.name === "AbortError"
           ? "Request timed out. Please try again."
           : error.message || "Failed to analyze resume";
-
       setErrorMessage(errorMsg);
       addProgressStep(`✗ Error: ${errorMsg}`);
 
@@ -560,9 +448,7 @@ export default function ResumeUpload({ companies = [] }) {
       }
 
       toast.error(errorMsg);
-      setAnalyzing(false);
-      setLoading(false);
-      setShowLoader(false);
+      resetLoadingState();
     }
   };
 
@@ -577,10 +463,7 @@ export default function ResumeUpload({ companies = [] }) {
         </div>
       );
     }
-
-    if (results.length === 0) {
-      return null;
-    }
+    if (results.length === 0) return null;
 
     return (
       <>
@@ -623,7 +506,6 @@ export default function ResumeUpload({ companies = [] }) {
             </TableBody>
           </Table>
         </div>
-
         <p className="text-xs text-muted-foreground text-center italic pt-4">
           AI-generated results may contain errors. Please verify before
           applying.
@@ -651,7 +533,6 @@ export default function ResumeUpload({ companies = [] }) {
               <Database className="h-4 w-4" />
               Database
             </TabsTrigger>
-
             <TabsTrigger value="web" disabled={isBusy}>
               <Globe className="h-4 w-4" />
               Web Search
@@ -700,7 +581,6 @@ export default function ResumeUpload({ companies = [] }) {
                       disabled={!hasDatabaseJobs || isBusy}
                     />
                   </div>
-
                   <Button
                     type="submit"
                     disabled={
@@ -723,7 +603,6 @@ export default function ResumeUpload({ companies = [] }) {
                     )}
                   </Button>
                 </div>
-
                 <div className="space-y-1">
                   {databaseFile && (
                     <p className="text-xs text-muted-foreground">
@@ -755,11 +634,7 @@ export default function ResumeUpload({ companies = [] }) {
             !hasMatchedToday && (
               <div className="space-y-4 mt-8">
                 {showLoader && databaseResults.length === 0 && (
-                  <AILinearLoader
-                    steps={databaseSteps}
-                    active={showLoader}
-                    onDone={() => setShowLoader(false)}
-                  />
+                  <AILinearLoader steps={progressSteps} active={showLoader} />
                 )}
                 {databaseResults.length > 0 &&
                   renderJobTable(databaseResults, "database")}
@@ -799,7 +674,6 @@ export default function ResumeUpload({ companies = [] }) {
                       disabled={isBusy}
                     />
                   </div>
-
                   <Button
                     type="submit"
                     disabled={loading || !webFile || analyzing}
@@ -851,11 +725,7 @@ export default function ResumeUpload({ companies = [] }) {
             !hasWebSearchedToday && (
               <div className="space-y-4 mt-8">
                 {showLoader && webResults.length === 0 && (
-                  <AILinearLoader
-                    steps={progressSteps}
-                    active={showLoader}
-                    onDone={() => setShowLoader(false)}
-                  />
+                  <AILinearLoader steps={progressSteps} active={showLoader} />
                 )}
                 {webResults.length > 0 && renderJobTable(webResults, "web")}
               </div>
