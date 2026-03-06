@@ -27,12 +27,15 @@ import {
 import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
 
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const MAX_RETRIES = 2;
+
 function AILinearLoader({ steps, active }) {
   const [visibleLines, setVisibleLines] = useState([]);
   const [scrollPosition, setScrollPosition] = useState(0);
   const [currentIndex, setCurrentIndex] = useState(0);
-  const codeContainerRef = useRef(null);
-  const lineHeight = 28;
+  const containerRef = useRef(null);
+  const LINE_HEIGHT = 28;
 
   useEffect(() => {
     if (!active) {
@@ -43,24 +46,20 @@ function AILinearLoader({ steps, active }) {
   }, [active]);
 
   useEffect(() => {
-    if (!active || steps.length === 0) return;
-    if (currentIndex >= steps.length) return;
-
+    if (!active || currentIndex >= steps.length) return;
     const timer = setTimeout(() => {
       setVisibleLines((prev) => [
         ...prev,
         { text: steps[currentIndex], number: currentIndex + 1 },
       ]);
-      if (currentIndex >= 4) setScrollPosition((prev) => prev + lineHeight);
+      if (currentIndex >= 4) setScrollPosition((prev) => prev + LINE_HEIGHT);
       setCurrentIndex((prev) => prev + 1);
     }, 400);
-
     return () => clearTimeout(timer);
   }, [steps, currentIndex, active]);
 
   useEffect(() => {
-    if (codeContainerRef.current)
-      codeContainerRef.current.scrollTop = scrollPosition;
+    if (containerRef.current) containerRef.current.scrollTop = scrollPosition;
   }, [scrollPosition]);
 
   if (!active && visibleLines.length === 0) return null;
@@ -69,26 +68,32 @@ function AILinearLoader({ steps, active }) {
     <div className="w-full max-w-3xl mx-auto">
       <div className="relative">
         <div
-          ref={codeContainerRef}
+          ref={containerRef}
           className="font-mono text-xs overflow-hidden w-full h-35 relative rounded-lg bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 scroll-smooth"
         >
-          <div>
-            {visibleLines.map((line, idx) => (
-              <div
-                key={`${line.number}-${idx}`}
-                className="flex h-7 items-center px-3 animate-fade-in-up"
-              >
-                <div className="text-neutral-400 dark:text-neutral-600 pr-3 select-none w-6 text-right">
-                  {line.number}.
-                </div>
-                <div
-                  className={`flex-1 ${line.text.startsWith("✓") ? "text-green-600 font-medium" : line.text.startsWith("✗") ? "text-red-600 font-medium" : line.text.startsWith("⚠") ? "text-yellow-600 font-medium" : "text-neutral-700 dark:text-neutral-300"}`}
-                >
-                  {line.text}
-                </div>
+          {visibleLines.map((line, idx) => (
+            <div
+              key={`${line.number}-${idx}`}
+              className="flex h-7 items-center px-3 animate-fade-in-up"
+            >
+              <div className="text-neutral-400 dark:text-neutral-600 pr-3 select-none w-6 text-right">
+                {line.number}.
               </div>
-            ))}
-          </div>
+              <div
+                className={`flex-1 ${
+                  line.text.startsWith("✓")
+                    ? "text-green-600 font-medium"
+                    : line.text.startsWith("✗")
+                      ? "text-red-600 font-medium"
+                      : line.text.startsWith("⚠")
+                        ? "text-yellow-600 font-medium"
+                        : "text-neutral-700 dark:text-neutral-300"
+                }`}
+              >
+                {line.text}
+              </div>
+            </div>
+          ))}
         </div>
         <div className="absolute top-0 left-0 right-0 h-8 pointer-events-none rounded-t-lg bg-linear-to-b from-neutral-50 to-transparent dark:from-neutral-950" />
       </div>
@@ -96,29 +101,119 @@ function AILinearLoader({ steps, active }) {
   );
 }
 
+function parseMatchResults(text) {
+  if (!text) return [];
+  const jobs = [];
+  let currentJob = null;
+
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim();
+    const headerMatch = trimmed.match(/^#?\d+[\.\)]\s+(.+?)\s*-\s*(.+)$/);
+    if (headerMatch) {
+      if (currentJob) jobs.push(currentJob);
+      currentJob = {
+        company: headerMatch[1].trim(),
+        role: headerMatch[2].trim(),
+        score: "",
+        why: "",
+        website: "",
+      };
+    } else if (currentJob) {
+      const scoreMatch = trimmed.match(/^(?:Match\s+)?Score:\s*(.+)$/i);
+      const whyMatch = trimmed.match(/^(?:Why|Match|Reason):\s*(.+)$/i);
+      const urlMatch = trimmed.match(/^(?:Apply|Website|URL):\s*(.+)$/i);
+      if (scoreMatch) currentJob.score = scoreMatch[1].trim();
+      else if (whyMatch) currentJob.why = whyMatch[1].trim();
+      else if (urlMatch) currentJob.website = urlMatch[1].trim();
+      else if (trimmed.startsWith("http")) currentJob.website = trimmed;
+    }
+  }
+
+  if (currentJob) jobs.push(currentJob);
+  return jobs.filter((job) => job.company && job.role);
+}
+
+function JobTable({ results, analyzing }) {
+  if (results.length === 0 && !analyzing) {
+    return (
+      <div className="rounded-md border bg-card/40 px-4 py-3 sm:px-5 sm:py-4 text-center">
+        <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+          No matching jobs found. Please check back later for new opportunities.
+        </p>
+      </div>
+    );
+  }
+  if (results.length === 0) return null;
+
+  return (
+    <>
+      <div className="rounded-lg border bg-card overflow-hidden">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-12">#</TableHead>
+              <TableHead>Company</TableHead>
+              <TableHead>Job Title</TableHead>
+              <TableHead className="w-24">Score</TableHead>
+              <TableHead>Why It Matches</TableHead>
+              <TableHead className="w-20">Apply</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {results.slice(0, 10).map((job, index) => (
+              <TableRow key={index}>
+                <TableCell className="font-medium">{index + 1}</TableCell>
+                <TableCell className="font-medium">{job.company}</TableCell>
+                <TableCell>{job.role}</TableCell>
+                <TableCell>{job.score}</TableCell>
+                <TableCell className="text-sm text-muted-foreground">
+                  {job.why || "Good match"}
+                </TableCell>
+                <TableCell>
+                  {job.website && (
+                    <a
+                      href={job.website}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-primary hover:underline"
+                    >
+                      <ExternalLink className="h-4 w-4" />
+                    </a>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      <p className="text-xs text-muted-foreground text-center italic pt-4">
+        AI-generated results may contain errors. Please verify before applying.
+      </p>
+    </>
+  );
+}
+
 export default function ResumeUpload({ companies = [] }) {
   const { user } = useAuth();
+  const [activeTab, setActiveTab] = useState("database");
+  const [activeSearchMode, setActiveSearchMode] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [totalJobCount, setTotalJobCount] = useState(0);
-  const [hasDatabaseJobs, setHasDatabaseJobs] = useState(false);
-  const [databaseFile, setDatabaseFile] = useState();
-  const [webFile, setWebFile] = useState();
   const [analyzing, setAnalyzing] = useState(false);
-  const [databaseResults, setDatabaseResults] = useState([]);
-  const [webResults, setWebResults] = useState([]);
-  const [showResults, setShowResults] = useState(false);
   const [showLoader, setShowLoader] = useState(false);
-  const [hasMatchedToday, setHasMatchedToday] = useState(false);
-  const [hasWebSearchedToday, setHasWebSearchedToday] = useState(false);
+  const [showResults, setShowResults] = useState(false);
   const [loadingCheck, setLoadingCheck] = useState(true);
-  const [currentDocumentId, setCurrentDocumentId] = useState(null);
-  const [activeSearchMode, setActiveSearchMode] = useState("web");
-  const [activeTab, setActiveTab] = useState("web");
-  const [errorMessage, setErrorMessage] = useState("");
   const [retryCount, setRetryCount] = useState(0);
   const [progressSteps, setProgressSteps] = useState([]);
-  const MAX_FILE_SIZE = 10 * 1024 * 1024;
-  const MAX_RETRIES = 2;
+  const [totalJobCount, setTotalJobCount] = useState(0);
+  const [hasDatabaseJobs, setHasDatabaseJobs] = useState(false);
+  const [databaseFile, setDatabaseFile] = useState(null);
+  const [webFile, setWebFile] = useState(null);
+  const [databaseResults, setDatabaseResults] = useState([]);
+  const [webResults, setWebResults] = useState([]);
+  const [hasMatchedToday, setHasMatchedToday] = useState(false);
+  const [hasWebSearchedToday, setHasWebSearchedToday] = useState(false);
+
+  const isBusy = loading || analyzing || showLoader;
 
   useEffect(() => {
     const checkDatabaseJobs = async () => {
@@ -128,21 +223,21 @@ export default function ResumeUpload({ companies = [] }) {
           COMPANIES_COLLECTION_ID,
         );
         const total = response.documents.reduce(
-          (sum, company) => sum + (company.job_count || 0),
+          (sum, c) => sum + (c.job_count || 0),
           0,
         );
         setTotalJobCount(total);
-        const hasEnoughJobs = total >= 10;
-        setHasDatabaseJobs(hasEnoughJobs);
-        if (!hasEnoughJobs && activeTab === "database") setActiveTab("web");
+        const hasEnough = total >= 10;
+        setHasDatabaseJobs(hasEnough);
+        if (!hasEnough) setActiveTab("web");
       } catch {
         setTotalJobCount(0);
         setHasDatabaseJobs(false);
-        if (activeTab === "database") setActiveTab("web");
+        setActiveTab("web");
       }
     };
     checkDatabaseJobs();
-  }, [companies, activeTab]);
+  }, [companies]);
 
   useEffect(() => {
     const checkTodayMatch = async () => {
@@ -150,11 +245,9 @@ export default function ResumeUpload({ companies = [] }) {
         setLoadingCheck(false);
         return;
       }
-
       try {
         const today = new Date();
         today.setHours(0, 0, 0, 0);
-
         const response = await databases.listDocuments(
           DATABASE_ID,
           RESUMES_COLLECTION_ID,
@@ -164,28 +257,21 @@ export default function ResumeUpload({ companies = [] }) {
             Query.orderDesc("$createdAt"),
           ],
         );
-
-        const databaseMatch = response.documents.find(
-          (doc) => doc.search_mode === "database",
+        const dbMatch = response.documents.find(
+          (d) => d.search_mode === "database",
         );
         const webMatch = response.documents.find(
-          (doc) => doc.search_mode === "web",
+          (d) => d.search_mode === "web",
         );
-
-        if (databaseMatch) {
+        if (dbMatch) {
           setHasMatchedToday(true);
-          setDatabaseResults(
-            parseMatchResults(databaseMatch.match_results || ""),
-          );
+          setDatabaseResults(parseMatchResults(dbMatch.match_results));
         }
         if (webMatch) {
           setHasWebSearchedToday(true);
-          setWebResults(parseMatchResults(webMatch.match_results || ""));
+          setWebResults(parseMatchResults(webMatch.match_results));
         }
-        if (databaseMatch || webMatch) {
-          setShowResults(true);
-          setCurrentDocumentId(response.documents[0].$id);
-        }
+        if (dbMatch || webMatch) setShowResults(true);
       } catch (error) {
         console.error("Error checking today match:", error);
       } finally {
@@ -195,52 +281,11 @@ export default function ResumeUpload({ companies = [] }) {
     checkTodayMatch();
   }, [user]);
 
-  const parseMatchResults = (text) => {
-    if (!text) return [];
-    const lines = text.split("\n");
-    const jobs = [];
-    let currentJob = null;
-
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (trimmed.match(/^#?\d+[\.\)]\s+(.+?)\s*-\s*(.+)$/)) {
-        if (currentJob) jobs.push(currentJob);
-        const match = trimmed.match(/^#?\d+[\.\)]\s+(.+?)\s*-\s*(.+)$/);
-        currentJob = {
-          company: match[1].trim(),
-          role: match[2].trim(),
-          score: "",
-          why: "",
-          website: "",
-        };
-      } else if (currentJob) {
-        if (trimmed.match(/^(?:Match\s+)?Score:\s*(.+)$/i)) {
-          currentJob.score = trimmed
-            .match(/^(?:Match\s+)?Score:\s*(.+)$/i)[1]
-            .trim();
-        } else if (trimmed.match(/^(?:Why|Match|Reason):\s*(.+)$/i)) {
-          currentJob.why = trimmed
-            .match(/^(?:Why|Match|Reason):\s*(.+)$/i)[1]
-            .trim();
-        } else if (trimmed.match(/^(?:Apply|Website|URL):\s*(.+)$/i)) {
-          currentJob.website = trimmed
-            .match(/^(?:Apply|Website|URL):\s*(.+)$/i)[1]
-            .trim();
-        } else if (trimmed.startsWith("http")) {
-          currentJob.website = trimmed;
-        }
-      }
-    }
-    if (currentJob) jobs.push(currentJob);
-    return jobs.filter((job) => job.company && job.role);
-  };
-
-  const addProgressStep = (step) => setProgressSteps((prev) => [...prev, step]);
+  const addStep = (step) => setProgressSteps((prev) => [...prev, step]);
 
   const handleFileSelect = (e, mode) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setErrorMessage("");
     if (file.type !== "application/pdf") {
       toast.error("Please upload a PDF file only");
       e.target.value = "";
@@ -255,15 +300,8 @@ export default function ResumeUpload({ companies = [] }) {
     else setWebFile(file);
   };
 
-  const resetLoadingState = () => {
-    setLoading(false);
-    setAnalyzing(false);
-    setShowLoader(false);
-  };
-
   const handleSubmit = async (e, mode, isRetry = false) => {
     e.preventDefault();
-
     if (!user) {
       toast.error("Please login with GitHub to find jobs");
       return;
@@ -277,16 +315,13 @@ export default function ResumeUpload({ companies = [] }) {
 
     setLoading(true);
     setActiveSearchMode(mode);
-    setErrorMessage("");
-    setProgressSteps([]);
+    if (!isRetry) setProgressSteps([]);
 
     try {
-      addProgressStep("Uploading resume...");
+      addStep("Uploading resume...");
       const fileUpload = await storage.createFile(BUCKET_ID, ID.unique(), file);
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      addProgressStep("✓ Resume uploaded successfully");
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      addProgressStep("Creating job search request...");
+      addStep("✓ Resume uploaded successfully");
+      addStep("Creating job search request...");
 
       const document = await databases.createDocument(
         DATABASE_ID,
@@ -302,24 +337,18 @@ export default function ResumeUpload({ companies = [] }) {
         },
       );
 
-      setCurrentDocumentId(document.$id);
       if (!isRetry) toast.success("Resume uploaded successfully!");
-
       setShowResults(true);
       setShowLoader(true);
       setAnalyzing(true);
       setLoading(false);
 
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      addProgressStep("Analyzing resume with AI...");
-
-      if (mode === "web") {
-        await new Promise((resolve) => setTimeout(resolve, 800));
-        addProgressStep("Extracting skills and experience...");
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, 600));
-        addProgressStep("Extracting resume details...");
-      }
+      addStep("Analyzing resume with AI...");
+      addStep(
+        mode === "web"
+          ? "Extracting skills and experience..."
+          : "Extracting resume details...",
+      );
 
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 180000);
@@ -332,7 +361,6 @@ export default function ResumeUpload({ companies = [] }) {
       });
 
       clearTimeout(timeoutId);
-
       if (!response.ok) {
         const errorData = await response
           .json()
@@ -340,30 +368,25 @@ export default function ResumeUpload({ companies = [] }) {
         throw new Error(errorData.error || "Failed to analyze resume");
       }
 
-      if (mode === "web") {
-        addProgressStep("✓ Resume analyzed");
-        setTimeout(() => addProgressStep("Searching web with Exa AI..."), 1000);
-        setTimeout(
-          () => addProgressStep("Finding relevant companies..."),
-          4000,
-        );
-        setTimeout(() => addProgressStep("Extracting job listings..."), 10000);
-        setTimeout(
-          () => addProgressStep("Matching jobs to your profile..."),
-          18000,
-        );
-      } else {
-        addProgressStep("✓ Resume analyzed");
-        setTimeout(
-          () => addProgressStep("Fetching jobs from database..."),
-          800,
-        );
-        setTimeout(
-          () => addProgressStep("Extracting job requirements..."),
-          3000,
-        );
-        setTimeout(() => addProgressStep("Computing match scores..."), 6000);
-      }
+      // Schedule progress messages
+      addStep("✓ Resume analyzed");
+      const progressMessages =
+        mode === "web"
+          ? [
+              [1000, "Searching web with Exa AI..."],
+              [4000, "Finding relevant companies..."],
+              [10000, "Extracting job listings..."],
+              [18000, "Matching jobs to your profile..."],
+            ]
+          : [
+              [800, "Fetching jobs from database..."],
+              [3000, "Extracting job requirements..."],
+              [6000, "Computing match scores..."],
+            ];
+
+      const timers = progressMessages.map(([delay, msg]) =>
+        setTimeout(() => addStep(msg), delay),
+      );
 
       const reader = response.body?.getReader();
       const decoder = new TextDecoder();
@@ -377,17 +400,16 @@ export default function ResumeUpload({ companies = [] }) {
         const { done, value } = await reader.read();
 
         if (done) {
+          timers.forEach(clearTimeout);
           if (!hasReceivedData || fullText.trim().length < 50)
             throw new Error("Incomplete response received");
 
-          const parsedResults = parseMatchResults(fullText);
-          if (parsedResults.length === 0)
+          const parsed = parseMatchResults(fullText);
+          if (parsed.length === 0)
             throw new Error("No valid job matches found in response");
 
-          addProgressStep("✓ Job matching complete!");
-          addProgressStep(
-            `Found ${parsedResults.length} matching opportunities`,
-          );
+          addStep("✓ Job matching complete!");
+          addStep(`Found ${parsed.length} matching opportunities`);
 
           await databases.updateDocument(
             DATABASE_ID,
@@ -397,37 +419,37 @@ export default function ResumeUpload({ companies = [] }) {
           );
 
           if (mode === "database") {
-            setDatabaseResults(parsedResults);
+            setDatabaseResults(parsed);
             setHasMatchedToday(true);
           } else {
-            setWebResults(parsedResults);
+            setWebResults(parsed);
             setHasWebSearchedToday(true);
           }
 
-          resetLoadingState();
+          setLoading(false);
+          setAnalyzing(false);
+          setShowLoader(false);
           setRetryCount(0);
-          toast.success(`Found ${parsedResults.length} matching jobs!`);
+          toast.success(`Found ${parsed.length} matching jobs!`);
           break;
         }
 
         hasReceivedData = true;
-        const chunk = decoder.decode(value, { stream: true });
-        fullText += chunk;
+        fullText += decoder.decode(value, { stream: true });
 
-        const parsedResults = parseMatchResults(fullText);
-        const currentTime = Date.now();
-
-        if (parsedResults.length > 0 && currentTime - lastUpdateTime > 3000) {
-          addProgressStep(
+        const parsed = parseMatchResults(fullText);
+        const now = Date.now();
+        if (parsed.length > 0 && now - lastUpdateTime > 3000) {
+          addStep(
             mode === "web"
-              ? `Processing results... (${parsedResults.length} jobs found so far)`
-              : `Matching jobs... (${parsedResults.length} matches found)`,
+              ? `Processing results... (${parsed.length} jobs found so far)`
+              : `Matching jobs... (${parsed.length} matches found)`,
           );
-          lastUpdateTime = currentTime;
+          lastUpdateTime = now;
         }
 
-        if (mode === "database") setDatabaseResults(parsedResults);
-        else setWebResults(parsedResults);
+        if (mode === "database") setDatabaseResults(parsed);
+        else setWebResults(parsed);
       }
     } catch (error) {
       console.error("Error:", error);
@@ -435,83 +457,22 @@ export default function ResumeUpload({ companies = [] }) {
         error.name === "AbortError"
           ? "Request timed out. Please try again."
           : error.message || "Failed to analyze resume";
-      setErrorMessage(errorMsg);
-      addProgressStep(`✗ Error: ${errorMsg}`);
+      addStep(`✗ Error: ${errorMsg}`);
 
       if (retryCount < MAX_RETRIES && !isRetry) {
-        setRetryCount(retryCount + 1);
+        setRetryCount((c) => c + 1);
         toast.error(
           `${errorMsg} Retrying... (${retryCount + 1}/${MAX_RETRIES})`,
         );
-        await new Promise((resolve) => setTimeout(resolve, 2000));
+        await new Promise((r) => setTimeout(r, 2000));
         return handleSubmit(e, mode, true);
       }
 
       toast.error(errorMsg);
-      resetLoadingState();
+      setLoading(false);
+      setAnalyzing(false);
+      setShowLoader(false);
     }
-  };
-
-  const renderJobTable = (results, mode) => {
-    if (results.length === 0 && !analyzing) {
-      return (
-        <div className="rounded-md border bg-card/40 px-4 py-3 sm:px-5 sm:py-4 text-center">
-          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            No matching jobs found. Please check back later for new
-            opportunities.
-          </p>
-        </div>
-      );
-    }
-    if (results.length === 0) return null;
-
-    return (
-      <>
-        <div className="rounded-lg border bg-card overflow-hidden">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-12">#</TableHead>
-                <TableHead>Company</TableHead>
-                <TableHead>Job Title</TableHead>
-                <TableHead className="w-24">Score</TableHead>
-                <TableHead>Why It Matches</TableHead>
-                <TableHead className="w-20">Apply</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {results.slice(0, 10).map((job, index) => (
-                <TableRow key={index}>
-                  <TableCell className="font-medium">{index + 1}</TableCell>
-                  <TableCell className="font-medium">{job.company}</TableCell>
-                  <TableCell>{job.role}</TableCell>
-                  <TableCell>{job.score}</TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {job.why || "Good match"}
-                  </TableCell>
-                  <TableCell>
-                    {job.website && (
-                      <a
-                        href={job.website}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-primary hover:underline"
-                      >
-                        <ExternalLink className="h-4 w-4" />
-                      </a>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-        <p className="text-xs text-muted-foreground text-center italic pt-4">
-          AI-generated results may contain errors. Please verify before
-          applying.
-        </p>
-      </>
-    );
   };
 
   if (loadingCheck) {
@@ -522,7 +483,120 @@ export default function ResumeUpload({ companies = [] }) {
     );
   }
 
-  const isBusy = loading || analyzing || showLoader;
+  const renderTabContent = (mode) => {
+    const isDatabase = mode === "database";
+    const hasSearchedToday = isDatabase ? hasMatchedToday : hasWebSearchedToday;
+    const results = isDatabase ? databaseResults : webResults;
+    const file = isDatabase ? databaseFile : webFile;
+    const isActiveMode = activeSearchMode === mode;
+
+    return (
+      <div className="space-y-6">
+        <div className="max-w-3xl mx-auto">
+          {isDatabase && !hasDatabaseJobs && (
+            <div className="rounded-md border bg-destructive/10 px-4 py-3 mb-4">
+              <p className="text-sm text-destructive font-medium">
+                Database search requires at least 10 total jobs. Currently:{" "}
+                {totalJobCount} jobs. Please use Web Search instead.
+              </p>
+            </div>
+          )}
+
+          <div className="rounded-md border bg-muted/40 px-4 py-3 mb-4">
+            <h4 className="text-sm font-medium flex items-center gap-2">
+              {isDatabase ? (
+                <Database className="h-4 w-4" />
+              ) : (
+                <Globe className="h-4 w-4" />
+              )}
+              {isDatabase ? "Database Search" : "Web Search with Exa AI"}
+            </h4>
+            <p className="text-xs text-muted-foreground mt-1">
+              {isDatabase
+                ? `Search ${totalJobCount} jobs from ${companies.length} companies on our platform`
+                : "Search jobs across the internet using AI-powered search • Takes 1-3 minutes"}
+            </p>
+          </div>
+
+          {!hasSearchedToday && (
+            <form onSubmit={(e) => handleSubmit(e, mode)} className="space-y-3">
+              <div className="flex flex-col sm:flex-row gap-3">
+                <div className="flex-1">
+                  <Label htmlFor={`resume-${mode}`} className="sr-only">
+                    Upload Your Resume
+                  </Label>
+                  <Input
+                    id={`resume-${mode}`}
+                    type="file"
+                    accept=".pdf"
+                    onChange={(e) => handleFileSelect(e, mode)}
+                    required
+                    disabled={isBusy || (isDatabase && !hasDatabaseJobs)}
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  disabled={
+                    loading ||
+                    !file ||
+                    analyzing ||
+                    (isDatabase && !hasDatabaseJobs)
+                  }
+                  className="sm:w-auto w-full"
+                >
+                  {loading && isActiveMode ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" /> Uploading...
+                    </>
+                  ) : analyzing && isActiveMode ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />{" "}
+                      {isDatabase ? "Analyzing..." : "Searching..."}
+                    </>
+                  ) : (
+                    "Search"
+                  )}
+                </Button>
+              </div>
+              <div className="space-y-1">
+                {file && (
+                  <p className="text-xs text-muted-foreground">
+                    {file.name} • {(file.size / 1024 / 1024).toFixed(2)} MB
+                  </p>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  Upload a PDF resume • Max 10MB • Text-based PDFs only
+                </p>
+              </div>
+            </form>
+          )}
+        </div>
+
+        {hasSearchedToday && (
+          <div className="space-y-4">
+            <div className="rounded-md border bg-muted/40 px-4 py-3">
+              <p className="text-sm text-muted-foreground">
+                You've searched {isDatabase ? "the database" : "the web"} today.
+                Results shown below.
+              </p>
+            </div>
+            <JobTable results={results} analyzing={false} />
+          </div>
+        )}
+
+        {showResults && isActiveMode && !hasSearchedToday && (
+          <div className="space-y-4 mt-8">
+            {showLoader && results.length === 0 && (
+              <AILinearLoader steps={progressSteps} active={showLoader} />
+            )}
+            {results.length > 0 && (
+              <JobTable results={results} analyzing={analyzing} />
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="max-w-5xl mx-auto">
@@ -539,198 +613,10 @@ export default function ResumeUpload({ companies = [] }) {
             </TabsTrigger>
           </TabsList>
         </div>
-
-        <TabsContent value="database" className="space-y-6">
-          <div className="max-w-3xl mx-auto">
-            {!hasDatabaseJobs && (
-              <div className="rounded-md border bg-destructive/10 px-4 py-3 mb-4">
-                <p className="text-sm text-destructive font-medium">
-                  Database search requires at least 10 total jobs. Currently:{" "}
-                  {totalJobCount} jobs. Please use Web Search instead.
-                </p>
-              </div>
-            )}
-
-            <div className="rounded-md border bg-muted/40 px-4 py-3 mb-4">
-              <h4 className="text-sm font-medium flex items-center gap-2">
-                <Database className="h-4 w-4" />
-                Database Search
-              </h4>
-              <p className="text-xs text-muted-foreground mt-1">
-                Search {totalJobCount} jobs from {companies.length} companies on
-                our platform
-              </p>
-            </div>
-
-            {!hasMatchedToday && (
-              <form
-                onSubmit={(e) => handleSubmit(e, "database")}
-                className="space-y-3"
-              >
-                <div className="flex flex-col sm:flex-row gap-3">
-                  <div className="flex-1">
-                    <Label htmlFor="resume-db" className="sr-only">
-                      Upload Your Resume
-                    </Label>
-                    <Input
-                      id="resume-db"
-                      type="file"
-                      accept=".pdf"
-                      onChange={(e) => handleFileSelect(e, "database")}
-                      required
-                      disabled={!hasDatabaseJobs || isBusy}
-                    />
-                  </div>
-                  <Button
-                    type="submit"
-                    disabled={
-                      loading || !databaseFile || analyzing || !hasDatabaseJobs
-                    }
-                    className="sm:w-auto w-full"
-                  >
-                    {loading && activeSearchMode === "database" ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        Uploading...
-                      </>
-                    ) : analyzing && activeSearchMode === "database" ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        Analyzing...
-                      </>
-                    ) : (
-                      "Search"
-                    )}
-                  </Button>
-                </div>
-                <div className="space-y-1">
-                  {databaseFile && (
-                    <p className="text-xs text-muted-foreground">
-                      {databaseFile.name} •{" "}
-                      {(databaseFile.size / 1024 / 1024).toFixed(2)} MB
-                    </p>
-                  )}
-                  <p className="text-xs text-muted-foreground">
-                    Upload a PDF resume • Max 10MB • Text-based PDFs only
-                  </p>
-                </div>
-              </form>
-            )}
-          </div>
-
-          {hasMatchedToday && (
-            <div className="space-y-4">
-              <div className="rounded-md border bg-muted/40 px-4 py-3">
-                <p className="text-sm text-muted-foreground">
-                  You've searched the database today. Results shown below.
-                </p>
-              </div>
-              {renderJobTable(databaseResults, "database")}
-            </div>
-          )}
-
-          {showResults &&
-            activeSearchMode === "database" &&
-            !hasMatchedToday && (
-              <div className="space-y-4 mt-8">
-                {showLoader && databaseResults.length === 0 && (
-                  <AILinearLoader steps={progressSteps} active={showLoader} />
-                )}
-                {databaseResults.length > 0 &&
-                  renderJobTable(databaseResults, "database")}
-              </div>
-            )}
+        <TabsContent value="database">
+          {renderTabContent("database")}
         </TabsContent>
-
-        <TabsContent value="web" className="space-y-6">
-          <div className="max-w-3xl mx-auto">
-            <div className="rounded-md border bg-muted/40 px-4 py-3 mb-4">
-              <h4 className="text-sm font-medium flex items-center gap-2">
-                <Globe className="h-4 w-4" />
-                Web Search with Exa AI
-              </h4>
-              <p className="text-xs text-muted-foreground mt-1">
-                Search jobs across the internet using AI-powered search • Takes
-                1-3 minutes
-              </p>
-            </div>
-
-            {!hasWebSearchedToday && (
-              <form
-                onSubmit={(e) => handleSubmit(e, "web")}
-                className="space-y-3"
-              >
-                <div className="flex flex-col sm:flex-row gap-3">
-                  <div className="flex-1">
-                    <Label htmlFor="resume-web" className="sr-only">
-                      Upload Your Resume
-                    </Label>
-                    <Input
-                      id="resume-web"
-                      type="file"
-                      accept=".pdf"
-                      onChange={(e) => handleFileSelect(e, "web")}
-                      required
-                      disabled={isBusy}
-                    />
-                  </div>
-                  <Button
-                    type="submit"
-                    disabled={loading || !webFile || analyzing}
-                    className="sm:w-auto w-full"
-                  >
-                    {loading && activeSearchMode === "web" ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        Uploading...
-                      </>
-                    ) : analyzing && activeSearchMode === "web" ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        Searching...
-                      </>
-                    ) : (
-                      "Search"
-                    )}
-                  </Button>
-                </div>
-                <div className="space-y-1">
-                  {webFile && (
-                    <p className="text-xs text-muted-foreground">
-                      {webFile.name} • {(webFile.size / 1024 / 1024).toFixed(2)}{" "}
-                      MB
-                    </p>
-                  )}
-                  <p className="text-xs text-muted-foreground">
-                    Upload a PDF resume • Max 10MB • Text-based PDFs only
-                  </p>
-                </div>
-              </form>
-            )}
-          </div>
-
-          {hasWebSearchedToday && (
-            <div className="space-y-4">
-              <div className="rounded-md border bg-muted/40 px-4 py-3">
-                <p className="text-sm text-muted-foreground">
-                  You've searched the web today. Results shown below.
-                </p>
-              </div>
-              {renderJobTable(webResults, "web")}
-            </div>
-          )}
-
-          {showResults &&
-            activeSearchMode === "web" &&
-            !hasWebSearchedToday && (
-              <div className="space-y-4 mt-8">
-                {showLoader && webResults.length === 0 && (
-                  <AILinearLoader steps={progressSteps} active={showLoader} />
-                )}
-                {webResults.length > 0 && renderJobTable(webResults, "web")}
-              </div>
-            )}
-        </TabsContent>
+        <TabsContent value="web">{renderTabContent("web")}</TabsContent>
       </Tabs>
     </div>
   );
